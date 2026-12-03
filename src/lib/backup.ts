@@ -1,14 +1,18 @@
 import type { BackupData, EncryptedPayload, LoyaltyCard } from '../types'
 import { getAllCards, importCardsRaw, vaultKdf } from './storage'
-import { decrypt, encrypt, seal, unseal } from './crypto'
+import { decrypt, encrypt, FORMAT_VERSION, label, seal, unseal } from './crypto'
 import { validateBackup } from './validation'
+
+/** Authenticated with every backup's cards, so that no other payload passes for one. */
+const BACKUP_CONTEXT = label('backup')
 
 /**
  * A backup is a JSON file (BackupData). New backups are always encrypted: `cards` is an
- * EncryptedPayload of the cards' JSON, AES-256-GCM under PBKDF2-SHA256(master password, salt,
- * iterations), so the master password opens it in any vault. A vault without a password (passkey
- * only) encrypts it under a password given for this backup, in the same format. Unencrypted
- * backups of earlier versions (`encrypted: false`, `cards` a plain array) can still be imported.
+ * EncryptedPayload of the cards' JSON, XChaCha20-Poly1305 (pqbox) under the key Argon2id derives
+ * from the master password and the vault's salt, so the master password opens it in any vault. A
+ * vault without a password (passkey only) encrypts it under a password given for this backup, with
+ * a salt of its own, in the same format. Unencrypted backups of earlier versions (version 1,
+ * `encrypted: false`, `cards` a plain array) can still be imported; any other version is refused.
  */
 export class BackupPasswordRequiredError extends Error {
   constructor() {
@@ -26,15 +30,15 @@ export async function exportBackup(password?: string): Promise<Blob> {
   const kdf = vaultKdf()
   let payload: EncryptedPayload
   if (kdf) {
-    payload = { ...(await seal(kdf.key, JSON.stringify(cards))), salt: kdf.salt, iterations: kdf.iterations }
+    payload = { v: FORMAT_VERSION, salt: kdf.salt, ...(await seal(kdf.key, JSON.stringify(cards), BACKUP_CONTEXT)) }
   } else if (password) {
-    payload = await encrypt(JSON.stringify(cards), password)
+    payload = await encrypt(JSON.stringify(cards), password, BACKUP_CONTEXT)
   } else {
     throw new BackupPasswordRequiredError()
   }
 
   const backupData: BackupData = {
-    version: 1,
+    version: 2,
     exportedAt: Date.now(),
     encrypted: true,
     cards: payload,
@@ -62,15 +66,15 @@ function cardsIn(list: unknown[]): LoyaltyCard[] {
 async function openPayload(payload: EncryptedPayload, password?: string): Promise<string | null> {
   const kdf = vaultKdf()
   // Exported from this vault: its key opens it without asking.
-  if (kdf && payload.salt === kdf.salt && payload.iterations === kdf.iterations) {
+  if (kdf && payload.salt === kdf.salt) {
     try {
-      return await unseal(kdf.key, payload)
+      return await unseal(kdf.key, payload, BACKUP_CONTEXT)
     } catch {
       // Same salt by chance only: try the password below
     }
   }
   if (!password) return null
-  return decrypt(payload, password)
+  return decrypt(payload, password, BACKUP_CONTEXT)
 }
 
 export async function importBackup(file: File, password?: string): Promise<BackupImportResult> {

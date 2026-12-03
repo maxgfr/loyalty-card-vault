@@ -392,7 +392,7 @@ describe('vault storage', () => {
 
     it('forgets a key that does not open the vault', async () => {
       await storage.createVault('Secret123')
-      const stranger = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+      const stranger = crypto.getRandomValues(new Uint8Array(32))
       const db = await openDB('loyalty-card-vault', 1)
       await db.put('settings', stranger, 'deviceKey')
       db.close()
@@ -401,6 +401,71 @@ describe('vault storage', () => {
       expect(await next.getVaultState()).toBe('locked')
       expect(await next.isDeviceRemembered()).toBe(false)
     })
+  })
+
+  it('stores keys and cards as pqbox objects: a vault record with its salt only, cards { v: 2, data }', async () => {
+    await storage.createVault('Secret123')
+    await storage.saveCard(card('a', '111'))
+    const db = await openDB('loyalty-card-vault', 1)
+    const meta = await db.get('settings', 'vault')
+    const sealed = await db.get('cards', 'a')
+    db.close()
+    // The Argon2id costs belong to format version 2: never stored, never read back
+    expect(Object.keys(meta).sort()).toEqual(['check', 'kdf', 'salt', 'version'])
+    expect(meta).toMatchObject({ version: 2, kdf: 'argon2id' })
+    expect(Object.keys(sealed).sort()).toEqual(['data', 'v'])
+    expect(sealed.v).toBe(2)
+    // pqbox's AEAD object: "PQB", version 2, type 0x31, cipher 0x01 (XChaCha20-Poly1305)
+    expect(Array.from(Uint8Array.from(atob(sealed.data), c => c.charCodeAt(0)).slice(0, 6))).toEqual([
+      0x50, 0x51, 0x42, 0x02, 0x31, 0x01,
+    ])
+  })
+
+  it('a card moved to another id does not open', async () => {
+    await storage.createVault('Secret123')
+    await storage.saveCard(card('a', '111'))
+    const db = await openDB('loyalty-card-vault', 1)
+    await db.put('cards', await db.get('cards', 'a'), 'b')
+    db.close()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await storage.getAllCards()).map(c => c.id)).toEqual(['a'])
+  })
+
+  it('treats a vault in the previous format (PBKDF2, AES-GCM) as no vault, and replaces it', async () => {
+    const db = await openDB('loyalty-card-vault', 1, {
+      upgrade(d) {
+        d.createObjectStore('cards')
+        d.createObjectStore('settings')
+      },
+    })
+    await db.put('settings', { version: 1, kdf: 'PBKDF2-SHA256', iterations: 600000, salt: 'c2FsdA==', check: { iv: 'aXY=', data: 'ZGF0YQ==' } }, 'vault')
+    await db.put('settings', { version: 1, credentialId: 'aWQ=', prfSalt: 'c2FsdA==', wrapped: { iv: 'aXY=', data: 'ZGF0YQ==' } }, 'passkey')
+    await db.put('cards', { v: 1, iv: 'aXY=', data: 'ZGF0YQ==' }, 'old')
+    db.close()
+
+    const next = await relaunch()
+    expect(await next.getVaultState()).toBe('none')
+    await next.createVault('Secret123')
+    expect(await next.hasPasskeyUnlock()).toBe(false)
+    expect(await next.getAllCards()).toEqual([])
+    expect(await rawDump()).not.toContain('PBKDF2')
+  })
+
+  it('treats a vault record of an unknown version as no vault, and ignores cards of an unknown version', async () => {
+    await storage.createVault('Secret123')
+    await storage.saveCard(card('a', '111'))
+    let db = await openDB('loyalty-card-vault', 1)
+    const sealed = await db.get('cards', 'a')
+    await db.put('cards', { ...sealed, v: 3 }, 'a')
+    db.close()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await storage.getAllCards()).toEqual([])
+
+    db = await openDB('loyalty-card-vault', 1)
+    const meta = await db.get('settings', 'vault')
+    await db.put('settings', { ...meta, version: 3 }, 'vault')
+    db.close()
+    expect(await (await relaunch()).getVaultState()).toBe('none')
   })
 
   it('reset removes the vault and locks', async () => {

@@ -5,12 +5,12 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 ![PWA](https://img.shields.io/badge/PWA-Ready-brightgreen)
 ![React 19](https://img.shields.io/badge/React-19-blue)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)
-![Tests](https://img.shields.io/badge/Tests-163%20passing-success)
+![Tests](https://img.shields.io/badge/Tests-Vitest%20%2B%20Playwright-success)
 
 ## ✨ Features
 
 ### 🔐 Security First
-- **AES-256 Encryption**: Every card is encrypted at rest in IndexedDB
+- **Encrypted at rest**: Every card is encrypted on your device with XChaCha20-Poly1305 before it reaches IndexedDB, under a key derived from your password with Argon2id, via [pqbox](https://github.com/maxgfr/pqbox)
 - **Passwordless Option**: On a device with Touch ID, Face ID or a fingerprint reader, create the vault with a passkey and no password (a password can be added later)
 - **Password Protection**: Or a password, asked on every launch unless biometric unlock is on
 - **No Lock Option**: Or no lock at all: the app opens straight away on this device (cards still encrypted, the key kept on the device; see the trade-off below). A password or biometrics can be added later
@@ -53,7 +53,8 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 - **IndexedDB** - Local encrypted storage
 - **ZXing** - Barcode scanning
 - **bwip-js** - Barcode rendering
-- **Vitest** - Unit testing (141 tests), **Playwright** - end-to-end tests
+- **pqbox** - All the cryptography (Argon2id, XChaCha20-Poly1305, HKDF-SHA-256), compiled to WebAssembly
+- **Vitest** - Unit testing, **Playwright** - end-to-end tests
 - **PWA** - Installable with offline support
 
 ## 📦 Installation
@@ -99,23 +100,24 @@ The app can be installed on mobile devices and desktop:
 ## 🔒 Security Features
 
 ### Encryption
-- **Algorithm**: AES-256-GCM, a fresh random IV for every write; each card's id is authenticated with it
-- **Key Derivation**: PBKDF2-SHA256, 600,000 iterations, random 16-byte salt per vault
+- **Library**: every cryptographic operation goes through [pqbox](https://github.com/maxgfr/pqbox) (`pqbox` on npm, Rust compiled to WebAssembly and loaded on first use); the app implements none itself
+- **Algorithm**: XChaCha20-Poly1305 with a 256-bit key and a fresh random 192-bit nonce for every write; each sealed value is bound to a label naming the app, the format version and the purpose (`loyalty-card-vault/v2/card:<id>`, `…/v2/backup`, `…/v2/share`, `…/v2/vault-check`, `…/v2/passkey`), authenticated with it, so a value cannot pass for another. 256-bit symmetric encryption is considered resistant to quantum computers
+- **Key Derivation**: Argon2id, 64 MiB of memory, 3 passes, 1 lane (pqbox's defaults), random salt per vault, run in a Web Worker. The costs belong to the format version (2): they are never stored, nor read from a vault, a backup or a link
 - **Password Requirements**: Minimum 8 characters with letter + number
-- **Storage**: IndexedDB (`loyalty-card-vault`) holds the sealed cards and the vault record (salt, iteration count and a sealed check value to recognise the right password). Neither the password nor the key is stored: the key stays in memory (non-extractable) while unlocked
+- **Storage**: IndexedDB (`loyalty-card-vault`) holds the sealed cards (`{ v: 2, data }`, `data` being pqbox's ciphertext object in base64) and the vault record (`{ version: 2, kdf: "argon2id", salt, check }`, the check being a value sealed under the key to recognise the right password). Neither the password nor the key is stored: the key stays in the page's memory while unlocked
 - **No lock (optional)**: a random key, kept on the device from the start as with "don't ask on this device" (same trade-off). It is the vault's only way in, so it is never removed (Lock Now keeps it) until a password or a passkey is added; adding a passkey gives the vault a new random key and re-encrypts every card, in one transaction
-- **No password (optional)**: a vault created with a passkey has a random 256-bit key (the `vault` record says `kdf: "none"`), sealed under the passkey's PRF output only. Setting a password later re-encrypts every card under PBKDF2(password), in one transaction, as does changing it (the passkey record and the device key follow)
+- **No password (optional)**: a vault created with a passkey has a random 256-bit key (the `vault` record says `kdf: "none"`), sealed under the passkey's PRF output only. Setting a password later re-encrypts every card under Argon2id(password), in one transaction, as does changing it (the passkey record and the device key follow)
 - **Upgrading**: cards saved unencrypted by earlier versions are encrypted when you set your password, in one transaction: if it fails, nothing changes
 - **Shared origin**: the app is served from `maxgfr.github.io`, whose storage every site there can read. They see ciphertext only
-- **Biometric unlock (optional)**: a passkey on the device's platform authenticator (Touch ID, Face ID, Android fingerprint, Windows Hello), used for its WebAuthn PRF output only (nothing goes to a server). The vault key's raw bytes are sealed (AES-256-GCM) under HKDF-SHA256(PRF output) and stored in the `passkey` settings record with the credential id and PRF salt; only the authenticator, after verifying you, can give that output back. Turning it on asks for the password, since the key in memory cannot be exported. Needs passkeys with PRF: Safari / iOS 18+, Chrome 132+, Firefox 135+. The password keeps working
-- **Don't ask on this device (optional)**: the vault key itself (a non-extractable `CryptoKey`) is kept in the `deviceKey` settings record, and the app opens unlocked. Anyone who can use the device, and any script of the `maxgfr.github.io` origin, can then decrypt the cards. Lock Now turns it off
+- **Biometric unlock (optional)**: a passkey on the device's platform authenticator (Touch ID, Face ID, Android fingerprint, Windows Hello), used for its WebAuthn PRF output only (nothing goes to a server). The vault key's raw bytes are sealed (XChaCha20-Poly1305) under HKDF-SHA-256(PRF output) and stored in the `passkey` settings record with the credential id and PRF salt; only the authenticator, after verifying you, can give that output back. Turning it on asks for the password, to confirm it is you. Needs passkeys with PRF: Safari / iOS 18+, Chrome 132+, Firefox 135+. The password keeps working
+- **Don't ask on this device (optional)**: the vault key itself is kept in the `deviceKey` settings record, and the app opens unlocked. Anyone who can use the device, and any script of the `maxgfr.github.io` origin, can then decrypt the cards. Lock Now turns it off
 
 ### Backup file format
 ```json
-{ "version": 1, "exportedAt": 1730000000000, "encrypted": true,
-  "cards": { "iv": "…", "data": "…", "salt": "…", "iterations": 600000 } }
+{ "version": 2, "exportedAt": 1730000000000, "encrypted": true,
+  "cards": { "v": 2, "salt": "…", "data": "…" } }
 ```
-`cards` decrypts (AES-256-GCM, key = PBKDF2-SHA256(password, salt, iterations)) to the JSON array of cards. The password is the master password, or, for a vault without one, a password chosen for that backup. Files without `iterations` were made with 100,000. Share links use the same payload, under their 6-character password.
+`cards.data` is pqbox's XChaCha20-Poly1305 ciphertext object (base64), with the label `loyalty-card-vault/v2/backup` as additional data, under the key Argon2id derives from the password and `salt` with the costs of format version 2 (64 MiB, 3 passes, 1 lane). It decrypts to the JSON array of cards. The password is the master password, or, for a vault without one, a password chosen for that backup. Any other version (of the file or of `cards`) is refused before any key is derived. Share links use the same payload, under their 6-character password. Backups and links made before pqbox (PBKDF2, AES-GCM) are not read any more.
 
 ### Privacy
 - ✅ No telemetry or analytics
