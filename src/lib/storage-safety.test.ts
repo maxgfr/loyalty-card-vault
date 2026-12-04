@@ -37,10 +37,16 @@ vi.mock('./crypto', async importOriginal => {
       hooks.beforeUnseal?.(context)
       return actual.unseal(key, sealed, context)
     },
+    wrapKey: async (wrappingKey: Uint8Array, key: Uint8Array, context: string) => {
+      await hooks.beforeSeal?.(context)
+      return actual.wrapKey(wrappingKey, key, context)
+    },
   }
 })
 
 const CHECK_LABEL = 'loyalty-card-vault/v2/vault-check'
+const VAULT_KEY_LABEL = 'loyalty-card-vault/v2/vault-key'
+const PASSKEY_LABEL = 'loyalty-card-vault/v2/passkey'
 const CARD_LABEL = 'loyalty-card-vault/v2/card:'
 
 const card = (id: string, barcodeData: string, extra: Partial<LoyaltyCard> = {}): LoyaltyCard => ({
@@ -518,5 +524,133 @@ describe('keys in memory', () => {
     const next = await tab()
     await next.unlockVault('Secret123')
     expect((await next.getAllCards()).map(c => c.id).sort()).toEqual(['a', 'b'])
+  })
+})
+
+describe('an unlock finishing while another way in is being upgraded', () => {
+  const vault = fixture<VaultFixture & { prf: string }>('v1.12/password-passkey-vault.json')
+
+  beforeEach(async () => {
+    passkey.prf = fromBase64(vault.prf).buffer
+    await seed(vault.db)
+  })
+
+  it('a passkey unlock during the password move to Argon2id never wraps a cleared key', async () => {
+    // Moved by the passkey: the password still goes through PBKDF2 and the bridge
+    await storage.unlockWithPasskey()
+    let next = await tab()
+    hooks.beforeSeal = async context => {
+      if (context !== VAULT_KEY_LABEL) return
+      hooks.beforeSeal = null
+      await next.unlockWithPasskey()
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await next.unlockVault(vault.password!)
+    expect(byId(await next.getAllCards())).toEqual(byId(vault.cards))
+
+    next = await tab()
+    await next.unlockVault(vault.password!)
+    expect(byId(await next.getAllCards())).toEqual(byId(vault.cards))
+    next = await tab()
+    await next.unlockWithPasskey()
+    expect(byId(await next.getAllCards())).toEqual(byId(vault.cards))
+  })
+
+  it('a password unlock during the 1.12 passkey record move never seals a cleared key', async () => {
+    // Moved by the password: the 1.12 passkey record still works through the bridge
+    await storage.unlockVault(vault.password!)
+    let next = await tab()
+    hooks.beforeSeal = async context => {
+      if (context !== PASSKEY_LABEL) return
+      hooks.beforeSeal = null
+      await next.unlockVault(vault.password!)
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await next.unlockWithPasskey()
+    expect(byId(await next.getAllCards())).toEqual(byId(vault.cards))
+
+    next = await tab()
+    await next.unlockWithPasskey()
+    expect(byId(await next.getAllCards())).toEqual(byId(vault.cards))
+    next = await tab()
+    await next.unlockVault(vault.password!)
+    expect(byId(await next.getAllCards())).toEqual(byId(vault.cards))
+  })
+
+  it('Lock Now during the password move to Argon2id leaves the password working', async () => {
+    await storage.unlockWithPasskey()
+    const next = await tab()
+    hooks.beforeSeal = async context => {
+      if (context !== VAULT_KEY_LABEL) return
+      hooks.beforeSeal = null
+      await next.lockVault()
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await next.unlockVault(vault.password!)
+    expect(await next.getVaultState()).toBe('locked')
+
+    const later = await tab()
+    await later.unlockVault(vault.password!)
+    expect(byId(await later.getAllCards())).toEqual(byId(vault.cards))
+  })
+
+  it('Lock Now during the 1.12 passkey record move leaves the passkey working', async () => {
+    await storage.unlockVault(vault.password!)
+    const next = await tab()
+    hooks.beforeSeal = async context => {
+      if (context !== PASSKEY_LABEL) return
+      hooks.beforeSeal = null
+      await next.lockVault()
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await next.unlockWithPasskey()
+    expect(await next.getVaultState()).toBe('locked')
+
+    const later = await tab()
+    await later.unlockWithPasskey()
+    expect(byId(await later.getAllCards())).toEqual(byId(vault.cards))
+  })
+
+  it('a key cleared on lock is never used to seal anything', async () => {
+    await storage.unlockVault(vault.password!)
+    hooks.beforeSeal = async context => {
+      if (!context.startsWith(CARD_LABEL)) return
+      hooks.beforeSeal = null
+      await storage.lockVault()
+    }
+    await expect(storage.saveCard(card('late', '111'))).rejects.toThrow()
+    expect(await rawCard('late')).toBeUndefined()
+  })
+})
+
+describe('the last way in, with two tabs', () => {
+  it('two tabs cannot remove the passkey and the device key at once', async () => {
+    const a = await tab()
+    await a.createVaultWithoutLock()
+    await a.saveCard(card('a', '111'))
+    await a.enablePasskeyUnlock()
+    const b = await tab()
+    expect(await b.getVaultState()).toBe('unlocked')
+
+    // Each tab sees the other way in still there when it decides
+    const results = await Promise.allSettled([a.disablePasskeyUnlock(), b.setRememberDevice(false)])
+    expect(results.filter(r => r.status === 'fulfilled').length).toBeLessThanOrEqual(1)
+    const ways = Boolean(await rawSetting('passkey')) || Boolean(await rawSetting('vaultDeviceKey'))
+    expect(ways).toBe(true)
+  })
+
+  it('Lock Now in one tab and turning the passkey off in another leave a way in', async () => {
+    const a = await tab()
+    await a.createVaultWithoutLock()
+    await a.enablePasskeyUnlock()
+    const b = await tab()
+    expect(await b.getVaultState()).toBe('unlocked')
+
+    await Promise.allSettled([a.lockVault(), b.disablePasskeyUnlock()])
+    const ways = Boolean(await rawSetting('passkey')) || Boolean(await rawSetting('vaultDeviceKey'))
+    expect(ways).toBe(true)
+    const next = await tab()
+    if ((await next.getVaultState()) !== 'unlocked') await next.unlockWithPasskey()
+    expect(await next.getVaultState()).toBe('unlocked')
   })
 })
