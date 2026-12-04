@@ -44,16 +44,21 @@ server {
         add_header Cache-Control "public, immutable";
     }
 
+    # Pages get the Content Security Policy of csp.ts (CONTENT_SECURITY_POLICY_HEADER): an
+    # add_header in a location replaces the server's, so it is repeated in each one serving HTML.
+
     # Cache HTML with revalidation
     location ~* \\.(?:html)$ {
         expires -1;
         add_header Cache-Control "public, must-revalidate, proxy-revalidate";
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     }
 
     # SPA fallback - serve index.html for all routes
     location / {
         try_files \$uri \$uri/ /index.html;
         add_header Cache-Control "no-cache, must-revalidate";
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     }
 
     # Service worker with no-cache

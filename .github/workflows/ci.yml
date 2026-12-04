@@ -44,12 +44,20 @@ jobs:
       - name: Run E2E tests
         run: pnpm test:e2e
 
+      # The production build carries the Content Security Policy (csp.ts): the app must work under it
+      - name: Run E2E tests against the production build
+        run: pnpm test:e2e app.spec.ts vault.spec.ts csp.spec.ts
+        env:
+          E2E_BUILT: "1"
+
       - name: Upload Playwright report
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: playwright-report
-          path: playwright-report/
+          path: |
+            playwright-report/
+            playwright-report-built/
           retention-days: 30
 
       - name: Build
