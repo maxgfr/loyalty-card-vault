@@ -1,0 +1,32 @@
+{
+  "_source": "Written by loyalty-card-vault 1.12 (src/test/legacy-1.12, frozen from 2441191) through src/test/legacy-1.12/generate-fixtures.test.ts. Do not edit.",
+  "password": "NPV53J",
+  "cards": [
+    {
+      "id": "1730000000000-groc001",
+      "name": "Grocery Club",
+      "storeName": "Grocery",
+      "barcodeData": "4006381333931",
+      "barcodeFormat": "EAN_13",
+      "color": "#2E7D32",
+      "tags": [
+        "food",
+        "weekly"
+      ],
+      "createdAt": 1730000000000,
+      "updatedAt": 1730000100000,
+      "lastUsedAt": 1730000200000
+    },
+    {
+      "id": "1730000000001-book002",
+      "name": "Librairie Étoile ✨",
+      "barcodeData": "LIB-2024-ÉTOILE",
+      "barcodeFormat": "QR_CODE",
+      "color": "#6366F1",
+      "notes": "Carte fidélité: 10 % après 5 achats",
+      "createdAt": 1730000000001,
+      "updatedAt": 1730000000001
+    }
+  ],
+  "encoded": "eyJpdiI6IjhzTHoyTmNTYXdxZjQvSzkiLCJkYXRhIjoiZWtrOHcvWVFySVdITXZnTzJEVWxrM3JiT0hzdDdHUUhKeWcxeU5jdVlrc011OFhJSGFka3RGaWZBNFZka2ErVWV0b2ZZNVBaeXQ5M3E3dUNZSkxMaEpxTkoySE00UnY1REtXeFVZTnhJWTQvU2hqWHhqUStqT1R6SWZHa05leHFkRmc1c25rc3hjSmVNZmRHOFZoSW9qS2c3MHA0anhqaVE5UEFVaU5VY3R2b1k4K09CY1FTa2NxTkkrYmpoSXIxRGlQL1BhV25tajczWmloUTNxWisvY0grLzZRd0JzV0I2MFBiMXVJazhKWEhTTGZFaGUwcTNUcW45Sk12bFdvUTRTcFhrRlJwK2NNcXRZa3FCR2tLUy8yd1lzZ0NZV25KTENqMGxkQTE1NWIyU2xxdTh0WSszdUV4cWJvR1JLb2R3ejJaZU9xeWpSU3FyRVJ3bm9ZV1JiWGVFdlVWbVVTWkRZSHVRZEI4Q0I3SGErMHJnWHhaNG52R2pta2pnbVovYnhveVJTcCtzdWg5TXVKc2N2NnJPaXBtMS9KWjhGQzdVdU9BR05XYUh5WFlOR2xWU0dzYlVxbzg5VEhnendYaTRKYjFZQWhsNmVDSWs5STVad0IyNGtIM3VMbkZBVHVSVUhhNXd1WlhwbGJZTTlyU001VVBzMU4rSGNORmR1SVZaRlBDWUxZYjRYZUF6WmEvWTkvUTE3bFdZTzE2R0tCc3NZdW8zYVRyS3I1V0xQaWN1R00rMk5sWWVCb2pGM05ZWjdBZUt4MVFRRDRHRnYvVFdwaFB0aEVvd0ZrY0FiMU1GYTRwaWNxaFNYRFlscEFDSUhDQWJhbU9haHZOR3A3eWN1U21SS3dwS1ZtNWdhK2JyWTdrK0ZPVUF6clJ0Q3hLeTZrSFhpQ2pOai9tZzZBRElnWHpSR2lmT1NQM1V3Yy9KQWM3TTYzY0RqZnpDbEdsL2tRbUVnS3oiLCJzYWx0IjoibkhLNElISmJwOFlseEcrNFpxSm15Zz09IiwiaXRlcmF0aW9ucyI6NjAwMDAwfQ=="
+}

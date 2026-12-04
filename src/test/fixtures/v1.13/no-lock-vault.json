@@ -1,0 +1,52 @@
+{
+  "_source": "Written by loyalty-card-vault 1.13.1 (4ba0351) through scripts/fixtures/generate-1.13.fixture.ts. Do not edit.",
+  "cards": [
+    {
+      "id": "1764800000000-cafe001",
+      "name": "Café Crème",
+      "barcodeData": "9780201379624",
+      "barcodeFormat": "EAN_13",
+      "color": "#795548",
+      "tags": [
+        "coffee"
+      ],
+      "createdAt": 1764800000000,
+      "updatedAt": 1764800000000
+    },
+    {
+      "id": "1764800000001-gym0002",
+      "name": "Gym",
+      "barcodeData": "GYM-0042",
+      "barcodeFormat": "CODE_128",
+      "color": "#123456",
+      "notes": "Locker 12",
+      "createdAt": 1764800000001,
+      "updatedAt": 1764800000001
+    }
+  ],
+  "db": {
+    "cards": {
+      "1764800000000-cafe001": {
+        "v": 2,
+        "data": "UFFCAjEBMnsi4Z+zm0hdnLU/UOtmwqtU5d5UM+y4B3KEFIqQ0Uak1XCsaeY21QekW3phP4a5B9k5Q2PlbCXson7MkqaE7tZ+QQEhyGgDcsjpJ++BYuvM8KpRFnfF068PSal0XGAa6HOuX+72L3pNZyt5v+K/SIVmVNVGdph6iFCy+exB36u/AXBAP2+BMVjGufYJ6rUyyECgDyDj7MpHqW2wjKcDh73TPTSFp0TpVonfaqNNzOjSlCpFwIt/l3NpGIXAPH3cw9BJLLIZswVvc0pP7zg6JhFIqfZLBAzk5EHGIJLD2YoSH8OHcsCGONvAmw=="
+      },
+      "1764800000001-gym0002": {
+        "v": 2,
+        "data": "UFFCAjEBQMVGD/JIUHPWJ4v+jicHKw2n7AhfnOaC1ktG33V9syRIj9ClWndWqCN94z1mizeYjZC3goNLSPCrnZRvvSNm+Co7z1znshHEnVpePdAnBddvekw5aYUt7K8QWeEw7S5jJBO/YNIkHG143iH0xK2Z0OYyJeolfu9keB1eDa2HD1iM54DZrDC5A1qf8sBycU8vj3S0w+d5+o4pzrzx7Z49DrVqcpD64Sq+Wx1smSsgMesl6EfRDY53W19tcOtEKt1s8UC+f23y6bcCypaxLPWjU4VdPeVlYRifb/zIBmvIwNSR"
+      }
+    },
+    "settings": {
+      "deviceKey": {
+        "$bytes": "veyxLwHZsM2WIY3VmRr/3JKS3FgrDNB6aYeLXk9wqY8="
+      },
+      "useEncryption": true,
+      "vault": {
+        "version": 2,
+        "kdf": "none",
+        "check": {
+          "data": "UFFCAjEBWuudccPqTCi1aEpd4doeMBDd7k2dCuTvnvqK2hOfefuzvmICVpQ8xkP6FWXVMV9OhPdWQPVNldx+Nw=="
+        }
+      }
+    }
+  }
+}
