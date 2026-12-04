@@ -562,7 +562,10 @@ async function migrateLegacyVault(old: LegacyVaultMeta, legacyKey: CryptoKey, wa
     } else if (isPlainCard(value)) {
       card = value
     }
-    if (card) writes.push({ store: CARDS_STORE, key: card.id, value: await sealCard(key, card) })
+    // A card is sealed under its own id: one without an id cannot be written, and stays as it was
+    if (card && typeof card.id === 'string' && card.id) {
+      writes.push({ store: CARDS_STORE, key: card.id, value: await sealCard(key, card) })
+    }
   }
 
   const check = await checkFor(key)
