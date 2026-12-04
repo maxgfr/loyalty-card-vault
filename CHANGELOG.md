@@ -1,3 +1,9 @@
+## [1.13.2](https://github.com/maxgfr/loyalty-card-vault/compare/v1.13.1...v1.13.2) (2026-12-04)
+
+### Bug Fixes
+
+* **vault:** restore the 1.12 vault format until the migration reads it ([2441191](https://github.com/maxgfr/loyalty-card-vault/commit/2441191c34a151abb7a896cd4c81d2c6e3b3023a))
+
 ## [1.13.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.13.0...v1.13.1) (2026-12-04)
 
 ### Bug Fixes
