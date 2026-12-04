@@ -1,3 +1,9 @@
+## [1.13.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.13.0...v1.13.1) (2026-12-04)
+
+### Bug Fixes
+
+* **share:** raise share link passwords to 16 characters (80 bits) ([4ba0351](https://github.com/maxgfr/loyalty-card-vault/commit/4ba0351d3965c4498cdb9358410fabf1c50cc456)), closes [#29](https://github.com/maxgfr/loyalty-card-vault/issues/29)
+
 ## [1.13.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.12.0...v1.13.0) (2026-12-03)
 
 ### Features
