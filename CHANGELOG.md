@@ -1,3 +1,9 @@
+## [1.14.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.13.2...v1.14.0) (2026-12-04)
+
+### Features
+
+* **crypto:** move all cryptography to pqbox, migrating 1.12 vaults without loss ([#33](https://github.com/maxgfr/loyalty-card-vault/issues/33)) ([e2baaa4](https://github.com/maxgfr/loyalty-card-vault/commit/e2baaa4cf4c83acf12a9b30d917a26e83f86d7d3)), closes [#32](https://github.com/maxgfr/loyalty-card-vault/issues/32) [#24](https://github.com/maxgfr/loyalty-card-vault/issues/24) [#29](https://github.com/maxgfr/loyalty-card-vault/issues/29) [#32](https://github.com/maxgfr/loyalty-card-vault/issues/32)
+
 ## [1.13.2](https://github.com/maxgfr/loyalty-card-vault/compare/v1.13.1...v1.13.2) (2026-12-04)
 
 ### Bug Fixes
