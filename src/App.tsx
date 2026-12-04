@@ -20,6 +20,7 @@ import {
   onVaultChange,
   saveLastOpenCard,
   saveSettings,
+  VaultChangedError,
   type VaultState,
 } from './lib/storage'
 import { SetupPage } from './components/setup/SetupPage'
@@ -71,7 +72,12 @@ function App() {
       applyTheme('auto')
     } finally {
       try {
-        const state = await getVaultState()
+        // Another window moving the same vault at the same time (from 1.12) wins: read it again,
+        // moved by that window, instead of showing an error
+        const state = await getVaultState().catch(err => {
+          if (err instanceof VaultChangedError) return getVaultState()
+          throw err
+        })
         if (state === 'none') setPlainCardCount(await countPlainCards())
         setVault(state)
       } catch (err) {
@@ -95,6 +101,8 @@ function App() {
       const state = await getVaultState()
       setPlainCardCount(state === 'none' ? await countPlainCards() : 0)
       setVault(state)
+      // It reads now (another tab opened or moved it): the error of an earlier attempt is gone
+      setStartError(false)
     } catch (err) {
       console.error('Failed to read the vault:', err)
       setStartError(true)
