@@ -162,11 +162,13 @@ export function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
 }
 
-const PASSWORD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // Removed ambiguous chars like 0,O,1,I
+/** Uppercase letters and digits without the ambiguous 0, O, 1 and I: 32 symbols, 5 bits each. */
+export const PASSWORD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 /**
- * Generate a random password (alphanumeric, no ambiguous characters). 32 characters: every random
- * byte maps to one without bias. At most 32 characters.
+ * Generate a random password (alphanumeric, no ambiguous characters). 32 characters, and 256 is a
+ * multiple of 32: every random byte maps to one without bias, so each character carries 5 bits.
+ * At most 32 characters (one per byte of a random key).
  */
 export async function generatePassword(length: number = 8): Promise<string> {
   if (!Number.isInteger(length) || length < 1 || length > KEY_LENGTH) throw new Error('Invalid password length')

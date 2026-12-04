@@ -31,7 +31,7 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 
 ### 📤 Encrypted URL Sharing
 - **Share via URL**: Generate encrypted URLs for sharing cards
-- **Separate Password**: 6-character password shared separately
+- **Separate Password**: random 16-character password (80 bits, shown as `ABCD-EFGH-JKMN-PQRS`) shared separately
 - **Easy Import**: Recipients enter password to import shared cards
 - **One System**: Same mechanism for single card or multiple cards
 
@@ -117,7 +117,7 @@ The app can be installed on mobile devices and desktop:
 { "version": 2, "exportedAt": 1730000000000, "encrypted": true,
   "cards": { "v": 2, "salt": "…", "data": "…" } }
 ```
-`cards.data` is pqbox's XChaCha20-Poly1305 ciphertext object (base64), with the label `loyalty-card-vault/v2/backup` as additional data, under the key Argon2id derives from the password and `salt` with the costs of format version 2 (64 MiB, 3 passes, 1 lane). It decrypts to the JSON array of cards. The password is the master password, or, for a vault without one, a password chosen for that backup. Any other version (of the file or of `cards`) is refused before any key is derived. Share links use the same payload, under their 6-character password. Backups and links made before pqbox (PBKDF2, AES-GCM) are not read any more.
+`cards.data` is pqbox's XChaCha20-Poly1305 ciphertext object (base64), with the label `loyalty-card-vault/v2/backup` as additional data, under the key Argon2id derives from the password and `salt` with the costs of format version 2 (64 MiB, 3 passes, 1 lane). It decrypts to the JSON array of cards. The password is the master password, or, for a vault without one, a password chosen for that backup. Any other version (of the file or of `cards`) is refused before any key is derived. Share links use the same payload, under their 16-character password (80 bits): the key is derived from it uppercased, without hyphens or spaces, so it may be typed either way. Backups and links made before pqbox (PBKDF2, AES-GCM) are not read any more.
 
 ### Privacy
 - ✅ No telemetry or analytics
@@ -139,10 +139,10 @@ The app can be installed on mobile devices and desktop:
 The encrypted URL sharing works as follows:
 
 1. **Sender** selects card(s) to share
-2. App generates encrypted URL + 6-character password
+2. App generates encrypted URL + a random 16-character password (80 bits), shown in groups of 4 (`ABCD-EFGH-JKMN-PQRS`)
 3. Sender shares URL via any channel (email, messaging, QR)
 4. Sender shares password separately (secure channel)
-5. **Recipient** opens URL, enters password
+5. **Recipient** opens URL, enters password (hyphens, spaces and letter case don't matter)
 6. Cards are decrypted and imported into recipient's vault
 
 

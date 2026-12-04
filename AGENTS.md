@@ -69,13 +69,13 @@ Feature-based structure under `src/components/`:
 - Settings stored separately from card data
 
 ### Encrypted URL Sharing (`src/lib/share-url.ts`)
-**Flow**: Create share URL → Generate 6-char password → Encrypt cards → Encode as base64 → URL format `#/share/{encoded}`
+**Flow**: Create share URL → Generate 16-char password (80 bits) → Encrypt cards → Encode as base64 → URL format `#/share/{encoded}`
 
 Key functions:
-- `createShareURL(cards)` - Returns `{ url, password }`
-- `decodeShareURL(encoded, password)` - Returns decrypted cards
+- `createShareURL(cards)` - Returns `{ url, password }`, the password formatted for display in groups of 4 (`ABCD-EFGH-JKMN-PQRS`, `formatSharePassword`)
+- `decodeShareURL(encoded, password)` - Returns decrypted cards; the password goes through `normalizeSharePassword` (uppercase, no hyphens or spaces) before the key is derived, which leaves the 6-character passwords of earlier links unchanged
 - Uses `crypto.ts`: XChaCha20-Poly1305 under Argon2id(password) with the label `loyalty-card-vault/v2/share`; a payload of another version is refused before any work
-- Password contains only unambiguous characters (no 0/O, 1/I)
+- Password contains only unambiguous characters (no 0/O, 1/I): 32 symbols, 5 bits each, mapped from random bytes without bias
 
 ### Validation (`src/lib/validation.ts`)
 - Zod schemas for runtime type checking
@@ -124,7 +124,7 @@ Key functions:
 https://example.com/app#share/{base64-encoded-encrypted-data}
 ```
 - URL contains encrypted card data (base64 encoded)
-- Password (6 chars) shared separately via secure channel
+- Password (16 chars, 80 bits, shown as `ABCD-EFGH-JKMN-PQRS`) shared separately via secure channel
 - Recipient opens URL → enters password → cards imported
 
 ### Data Reset
