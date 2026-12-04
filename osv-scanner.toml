@@ -1,0 +1,17 @@
+# Known advisories accepted for now. Each entry is dev/build tooling only (nothing here ships in the
+# app bundle) and has no fix in the major its parent supports. Review again by ignoreUntil.
+
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "glob 11.1.0 via vite-plugin-pwa > workbox-build 7.4.1, and glob 10.5.0 via pwa-asset-generator > pretty 2.0.0 > js-beautify 1.15.4; dev/build tooling only (not shipped). Fix needs glob 13, which workbox-build 7.x and js-beautify 1.x do not support (js-beautify 2 is a new major not allowed by pretty 2.0.0, its latest release). Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "minimatch 10.2.6 via workbox-build 7.4.1 > glob 11.1.0, and minimatch 9.0.9 via js-beautify 1.15.4 (editorconfig 1.0.7, glob 10.5.0); dev/build tooling only (not shipped). Fix needs minimatch 11, which those parents do not support. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-03-04T00:00:00Z
+reason = "minimatch 10.2.6 via workbox-build 7.4.1 > glob 11.1.0, and minimatch 9.0.9 via js-beautify 1.15.4 (editorconfig 1.0.7, glob 10.5.0); dev/build tooling only (not shipped). Fix needs minimatch 11, which those parents do not support. Added 2026-12-04."
