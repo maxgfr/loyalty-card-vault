@@ -1,9 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
-import { createVault, createVaultWithPasskey, createVaultWithoutLock, enablePasskeyUnlock } from '../../lib/storage'
+import {
+  createVault,
+  createVaultWithPasskey,
+  createVaultWithoutLock,
+  enablePasskeyUnlock,
+  restoreEncryptedCopy,
+} from '../../lib/storage'
 import { isPasskeyAvailable, PasskeyCancelledError, PasskeyUnsupportedError } from '../../lib/passkey'
 import { passkeyErrorMessage } from './passkeyMessages'
 import { passwordSchema } from '../../lib/validation'
@@ -13,13 +19,15 @@ interface SetupPageProps {
   /** Cards an earlier version kept unencrypted: sealed when the vault is created. */
   plainCardCount: number
   onComplete: () => void
+  /** An encrypted copy of a vault was put back: it is locked, and opens as it did. */
+  onRestored: () => void
 }
 
 /**
  * First launch. With a platform authenticator, the vault is created with a passkey and no password
  * by default (a password stays possible); otherwise with a password. Or without a lock at all.
  */
-export function SetupPage({ plainCardCount, onComplete }: SetupPageProps) {
+export function SetupPage({ plainCardCount, onComplete, onRestored }: SetupPageProps) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
@@ -31,6 +39,7 @@ export function SetupPage({ plainCardCount, onComplete }: SetupPageProps) {
   const [offerPasskey, setOfferPasskey] = useState(false)
   const [isEnablingPasskey, setIsEnablingPasskey] = useState(false)
   const [showNoLock, setShowNoLock] = useState(false)
+  const copyInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let active = true
@@ -94,6 +103,46 @@ export function SetupPage({ plainCardCount, onComplete }: SetupPageProps) {
     >
       Continue Without a Lock
     </Button>
+  )
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setError('')
+    setIsCreating(true)
+    try {
+      await restoreEncryptedCopy(await file.text())
+      onRestored()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not restore the encrypted copy.')
+    } finally {
+      setIsCreating(false)
+    }
+  }
+
+  // A vault erased after saving an encrypted copy of it: put back as it was, locked
+  const restoreButton = (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        fullWidth
+        disabled={isCreating}
+        onClick={() => copyInputRef.current?.click()}
+        data-testid="setup-restore-copy"
+      >
+        Restore an Encrypted Copy
+      </Button>
+      <input
+        ref={copyInputRef}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={handleRestoreFile}
+        data-testid="setup-restore-copy-file"
+      />
+    </>
   )
 
   const noLockModal = (
@@ -268,6 +317,7 @@ export function SetupPage({ plainCardCount, onComplete }: SetupPageProps) {
                   Use a Password Instead
                 </Button>
                 {noLockButton}
+                {restoreButton}
               </div>
             </div>
           </Card>
@@ -343,6 +393,7 @@ export function SetupPage({ plainCardCount, onComplete }: SetupPageProps) {
               </Button>
             )}
             {noLockButton}
+            {restoreButton}
           </form>
         </Card>
       </div>

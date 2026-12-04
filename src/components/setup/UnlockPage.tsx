@@ -3,15 +3,22 @@ import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
+import { EraseConfirm } from '../ui/EraseConfirm'
+import { isEraseConfirmed } from '../ui/eraseConfirmation'
 import {
   clearAllData,
+  exportEncryptedCopy,
   hasPasskeyUnlock,
   hasPassword,
+  isVaultFormatSupported,
   setVaultPassword,
   unlockVault,
   unlockWithPasskey,
+  UnsupportedVaultError,
   WrongPasswordError,
 } from '../../lib/storage'
+import { downloadBackup } from '../../lib/backup'
+import { updateApp } from '../../lib/app-update'
 import { passwordSchema } from '../../lib/validation'
 import { passkeyErrorMessage } from './passkeyMessages'
 import './SetupPage.css'
@@ -30,8 +37,13 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   const [isUnlocking, setIsUnlocking] = useState(false)
   const [showForgot, setShowForgot] = useState(false)
   const [isErasing, setIsErasing] = useState(false)
+  const [eraseConfirmation, setEraseConfirmation] = useState('')
+  const [copySaved, setCopySaved] = useState(false)
+  const [isUpdating, setIsUpdating] = useState(false)
   /** How this vault opens; null until read */
   const [methods, setMethods] = useState<{ passkey: boolean; password: boolean } | null>(null)
+  /** A vault written by a newer version: nothing to unlock or erase here, the app needs updating */
+  const [unsupported, setUnsupported] = useState(false)
   const [isPasskeyUnlocking, setIsPasskeyUnlocking] = useState(false)
   const passkeyPrompted = useRef(false)
   // Forgotten password: unlocked with the passkey, a new password is chosen
@@ -47,7 +59,8 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
       await unlockWithPasskey()
       onUnlock()
     } catch (err) {
-      setError(passkeyErrorMessage(err) ?? '')
+      if (err instanceof UnsupportedVaultError) setUnsupported(true)
+      else setError(passkeyErrorMessage(err) ?? '')
     } finally {
       setIsPasskeyUnlocking(false)
     }
@@ -57,11 +70,12 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   // (some browsers want one), the button stays.
   useEffect(() => {
     let active = true
-    Promise.all([hasPasskeyUnlock(), hasPassword()])
-      .then(([passkey, withPassword]) => {
+    Promise.all([hasPasskeyUnlock(), hasPassword(), isVaultFormatSupported()])
+      .then(([passkey, withPassword, supported]) => {
         if (!active) return
         setMethods({ passkey, password: withPassword })
-        if (passkey && promptPasskey && !passkeyPrompted.current) {
+        setUnsupported(!supported)
+        if (supported && passkey && promptPasskey && !passkeyPrompted.current) {
           passkeyPrompted.current = true
           handlePasskey()
         }
@@ -85,7 +99,8 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
       setPassword('')
       onUnlock()
     } catch (err) {
-      setError(err instanceof WrongPasswordError ? 'Wrong password' : 'Could not open the vault. Please try again.')
+      if (err instanceof UnsupportedVaultError) setUnsupported(true)
+      else setError(err instanceof WrongPasswordError ? 'Wrong password' : 'Could not open the vault. Please try again.')
     } finally {
       setIsUnlocking(false)
     }
@@ -131,11 +146,35 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
     }
   }
 
+  const closeForgot = () => {
+    setShowForgot(false)
+    setEraseConfirmation('')
+  }
+
+  const handleSaveCopy = async () => {
+    try {
+      downloadBackup(await exportEncryptedCopy(), `loyalty-cards-encrypted-copy-${Date.now()}.json`)
+      setCopySaved(true)
+    } catch {
+      setError('Could not save the encrypted copy. Please try again.')
+    }
+  }
+
+  const handleUpdate = async () => {
+    setIsUpdating(true)
+    try {
+      await updateApp()
+    } catch {
+      setIsUpdating(false)
+    }
+  }
+
   const handleErase = async () => {
+    if (!isEraseConfirmed(eraseConfirmation)) return
     setIsErasing(true)
     try {
       await clearAllData()
-      setShowForgot(false)
+      closeForgot()
       onErased()
     } catch {
       setError('Could not erase the vault. Please try again.')
@@ -148,6 +187,31 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
     return (
       <div className="app-loading">
         <div className="spinner" />
+      </div>
+    )
+  }
+
+  if (unsupported) {
+    return (
+      <div className="setup-page">
+        <div className="setup-content">
+          <div className="setup-header">
+            <h1 className="setup-title">Update the App</h1>
+            <p className="setup-subtitle">Your cards are kept</p>
+          </div>
+
+          <Card className="setup-card">
+            <div className="setup-form" data-testid="vault-newer-version">
+              <p className="setup-info-description">
+                This vault was made by a newer version of Loyalty Card Vault. Update the app to open it: your
+                cards are kept on this device, and nothing is changed until then.
+              </p>
+              <Button type="button" variant="primary" fullWidth loading={isUpdating} onClick={handleUpdate}>
+                Update the App
+              </Button>
+            </div>
+          </Card>
+        </div>
       </div>
     )
   }
@@ -290,14 +354,19 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
 
       <Modal
         isOpen={showForgot}
-        onClose={() => setShowForgot(false)}
+        onClose={closeForgot}
         title={methods.password ? 'Forgot your password?' : methods.passkey ? 'Lost access to your passkey?' : 'Reset the App?'}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowForgot(false)} disabled={isErasing}>
+            <Button variant="secondary" onClick={closeForgot} disabled={isErasing}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleErase} loading={isErasing}>
+            <Button
+              variant="danger"
+              onClick={handleErase}
+              loading={isErasing}
+              disabled={!isEraseConfirmed(eraseConfirmation)}
+            >
               Erase All Cards
             </Button>
           </>
@@ -340,6 +409,14 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
             was exported with).
           </p>
         )}
+        <p>
+          Before erasing, save an encrypted copy of this vault: if you find a way in again (your password, your
+          passkey), it can be restored when setting up the app.
+        </p>
+        <Button variant="secondary" fullWidth onClick={handleSaveCopy} disabled={isErasing} data-testid="save-encrypted-copy">
+          {copySaved ? 'Encrypted Copy Saved' : 'Save an Encrypted Copy'}
+        </Button>
+        <EraseConfirm value={eraseConfirmation} onChange={setEraseConfirmation} disabled={isErasing} />
       </Modal>
     </div>
   )

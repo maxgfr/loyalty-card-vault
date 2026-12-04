@@ -17,6 +17,7 @@ import {
   getSettings,
   getVaultState,
   lockVault,
+  onVaultChange,
   saveLastOpenCard,
   saveSettings,
   type VaultState,
@@ -87,6 +88,22 @@ function App() {
   useEffect(() => {
     initializeApp()
   }, [initializeApp])
+
+  /** Reads the vault's state again: another tab changed it, or a copy was restored here. */
+  const refreshVaultState = useCallback(async () => {
+    try {
+      const state = await getVaultState()
+      setPlainCardCount(state === 'none' ? await countPlainCards() : 0)
+      setVault(state)
+    } catch (err) {
+      console.error('Failed to read the vault:', err)
+      setStartError(true)
+    }
+  }, [])
+
+  // Another tab gave the vault a new key, erased it or set one up: this tab locks (or opens again
+  // with the key kept on this device), so that it never writes under a key the vault no longer uses.
+  useEffect(() => onVaultChange(() => void refreshVaultState()), [refreshVaultState])
 
   // Once the cards are loaded after the first unlock, reopen the card that was open last time.
   useEffect(() => {
@@ -199,7 +216,13 @@ function App() {
   }
 
   if (vault === 'none') {
-    return <SetupPage plainCardCount={plainCardCount} onComplete={() => setVault('unlocked')} />
+    return (
+      <SetupPage
+        plainCardCount={plainCardCount}
+        onComplete={() => setVault('unlocked')}
+        onRestored={() => void refreshVaultState()}
+      />
+    )
   }
 
   if (vault === 'locked') {
