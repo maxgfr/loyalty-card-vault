@@ -19,4 +19,6 @@ self.onmessage = (event: MessageEvent<KdfRequest>) => {
     response = { error: error instanceof Error ? error.message : String(error) }
   }
   self.postMessage(response)
+  // postMessage sent a copy: this one is no longer needed
+  if ('key' in response) response.key.fill(0)
 }

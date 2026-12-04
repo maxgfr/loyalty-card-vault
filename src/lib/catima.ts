@@ -318,8 +318,8 @@ export async function importCatima(file: Blob, password?: string): Promise<Catim
       cards.push({ ...card, id: generateId(), createdAt: now, updatedAt: now })
     }
 
-    const cardCount = await importCardsRaw(cards)
-    return { success: true, cardCount, skippedCount: parsed.length - cardCount }
+    const { imported } = await importCardsRaw(cards)
+    return { success: true, cardCount: imported, skippedCount: parsed.length - imported }
   } catch (error) {
     return {
       success: false,

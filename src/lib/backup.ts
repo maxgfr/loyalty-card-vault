@@ -1,6 +1,6 @@
 import type { BackupData, EncryptedPayload, LoyaltyCard } from '../types'
 import { getAllCards, importCardsRaw, vaultKdf } from './storage'
-import { decrypt, deriveKeyFromPassword, encrypt, FORMAT_VERSION, LABELS, seal, unseal, unwrapKey, type Key } from './crypto'
+import { decrypt, deriveKeyFromPassword, encrypt, FORMAT_VERSION, LABELS, seal, unseal, unwrapKey, wipe, type Key } from './crypto'
 import { legacyDecrypt, type LegacyPayload } from './legacy-crypto'
 import { validateBackup } from './validation'
 
@@ -36,11 +36,15 @@ export async function exportBackup(password?: string): Promise<Blob> {
   const kdf = vaultKdf()
   let payload: EncryptedPayload
   if (kdf) {
-    payload = {
-      v: FORMAT_VERSION,
-      salt: kdf.salt,
-      ...(kdf.wrapped ? { key: kdf.wrapped } : {}),
-      ...(await seal(kdf.key, JSON.stringify(cards), BACKUP_CONTEXT)),
+    try {
+      payload = {
+        v: FORMAT_VERSION,
+        salt: kdf.salt,
+        ...(kdf.wrapped ? { key: kdf.wrapped } : {}),
+        ...(await seal(kdf.key, JSON.stringify(cards), BACKUP_CONTEXT)),
+      }
+    } finally {
+      wipe(kdf.key)
     }
   } else if (password) {
     payload = await encrypt(JSON.stringify(cards), password, BACKUP_CONTEXT)
@@ -61,6 +65,8 @@ export async function exportBackup(password?: string): Promise<Blob> {
 export interface BackupImportResult {
   success: boolean
   cardCount: number
+  /** Cards left out because the vault keeps a more recently edited copy (or one it cannot read) */
+  skippedCount?: number
   /** The backup is encrypted under another password: ask for it and call again. */
   needsPassword?: boolean
   error?: string
@@ -79,11 +85,13 @@ const DECRYPTION_FAILED = 'Decryption failed. Wrong password or corrupted data.'
 async function openPayload(payload: EncryptedPayload, password?: string): Promise<string | null> {
   const kdf = vaultKdf()
   // Exported from this vault: its key opens it without asking.
-  if (kdf && payload.salt === kdf.salt) {
+  if (kdf) {
     try {
-      return await unseal(kdf.key, payload, BACKUP_CONTEXT)
+      if (payload.salt === kdf.salt) return await unseal(kdf.key, payload, BACKUP_CONTEXT)
     } catch {
       // Same salt by chance only: try the password below
+    } finally {
+      wipe(kdf.key)
     }
   }
   if (!password) return null
@@ -91,12 +99,20 @@ async function openPayload(payload: EncryptedPayload, password?: string): Promis
 
   // The data key of the vault it came from, wrapped under the master password's key
   let key: Key
+  let passwordKey: Key | undefined
   try {
-    key = await unwrapKey(await deriveKeyFromPassword(password, payload.salt), { data: payload.key }, LABELS.vaultKey)
+    passwordKey = await deriveKeyFromPassword(password, payload.salt)
+    key = await unwrapKey(passwordKey, { data: payload.key }, LABELS.vaultKey)
   } catch {
     throw new Error(DECRYPTION_FAILED)
+  } finally {
+    wipe(passwordKey)
   }
-  return unseal(key, payload, BACKUP_CONTEXT)
+  try {
+    return await unseal(key, payload, BACKUP_CONTEXT)
+  } finally {
+    wipe(key)
+  }
 }
 
 export async function importBackup(file: File, password?: string): Promise<BackupImportResult> {
@@ -120,8 +136,8 @@ export async function importBackup(file: File, password?: string): Promise<Backu
       list = Array.isArray(parsed) ? parsed : []
     }
 
-    const importedCount = await importCardsRaw(cardsIn(list))
-    return { success: true, cardCount: importedCount }
+    const { imported, skipped } = await importCardsRaw(cardsIn(list))
+    return { success: true, cardCount: imported, skippedCount: skipped }
   } catch (error) {
     return {
       success: false,

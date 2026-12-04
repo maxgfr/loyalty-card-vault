@@ -10,8 +10,8 @@ type Storage = typeof import('./storage')
 const passkey = vi.hoisted(() => ({ prf: new Uint8Array(32).fill(7).buffer as ArrayBuffer }))
 vi.mock('./passkey', async importOriginal => ({
   ...(await importOriginal<typeof import('./passkey')>()),
-  createPasskey: async () => ({ credentialId: 'Y3JlZGVudGlhbA==', prfOutput: passkey.prf }),
-  getPrfOutput: async () => passkey.prf,
+  createPasskey: async () => ({ credentialId: 'Y3JlZGVudGlhbA==', prfOutput: passkey.prf.slice(0) }),
+  getPrfOutput: async () => passkey.prf.slice(0),
 }))
 
 const card = (id: string, barcodeData: string, name = `Card ${id}`): LoyaltyCard => ({
@@ -390,7 +390,7 @@ describe('vault storage', () => {
       expect(await (await relaunch()).getVaultState()).toBe('locked')
     })
 
-    it('forgets a key that does not open the vault', async () => {
+    it('does not count a key that does not open the vault, and never deletes it', async () => {
       await storage.createVault('Secret123')
       const stranger = crypto.getRandomValues(new Uint8Array(32))
       const db = await openDB('loyalty-card-vault', 1)
@@ -400,6 +400,9 @@ describe('vault storage', () => {
       const next = await relaunch()
       expect(await next.getVaultState()).toBe('locked')
       expect(await next.isDeviceRemembered()).toBe(false)
+      const after = await openDB('loyalty-card-vault', 1)
+      expect(Array.from((await after.get('settings', 'deviceKey')) as Uint8Array)).toEqual(Array.from(stranger))
+      after.close()
     })
   })
 

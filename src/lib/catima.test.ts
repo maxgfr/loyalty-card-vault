@@ -159,7 +159,7 @@ describe('catima', () => {
       vi.mocked(getAllCards).mockResolvedValue([
         { barcodeData: '3560070000001', barcodeFormat: 'EAN_13' } as LoyaltyCard,
       ])
-      vi.mocked(importCardsRaw).mockImplementation(async cards => cards.length)
+      vi.mocked(importCardsRaw).mockImplementation(async cards => ({ imported: cards.length, skipped: 0 }))
 
       const result = await importCatima(new Blob([CATIMA_V2]))
 
