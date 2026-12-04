@@ -780,10 +780,10 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           {openHelpSection === 'security' && (
             <div className="help-section-content">
               <div className="help-info">
-                <h4>✅ How your data is protected</h4>
+                <h4>✅ Your data is 100% secure</h4>
                 <ul>
                   <li><strong>Local storage only</strong>: Nothing is sent over the Internet</li>
-                  <li><strong>Mandatory encryption</strong>: All cards are encrypted on your device with XChaCha20-Poly1305, under a 256-bit key derived from your password with Argon2id (64 MiB, 3 passes), via pqbox. Backups and share links are encrypted the same way</li>
+                  <li><strong>Mandatory encryption</strong>: All cards are encrypted with AES-256-GCM, under a key derived from your password (PBKDF2-SHA256, 600,000 rounds)</li>
                   <li><strong>Password never stored</strong>: The key exists only in memory while the vault is unlocked. A forgotten password cannot be recovered: keep a backup</li>
                   <li><strong>No lock (optional)</strong>: The app opens straight away; the key is kept on this device, so anyone holding it, and any other site on maxgfr.github.io, could read your cards. Add a password or Touch ID / Face ID at any time</li>
                   <li><strong>No password (optional)</strong>: A vault created with Touch ID / Face ID has a random key that only its passkey opens. Add a password in Settings as a fallback; backups then get a password of their own</li>

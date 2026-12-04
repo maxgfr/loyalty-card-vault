@@ -26,9 +26,6 @@ importers:
       idb:
         specifier: ^8.0.4
         version: 8.0.4
-      pqbox:
-        specifier: ^1.1.0
-        version: 1.1.0
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -3403,10 +3400,6 @@ packages:
   postcss@8.5.32:
     resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==}
     engines: {node: ^10 || ^12 || >=14}
-
-  pqbox@1.1.0:
-    resolution: {integrity: sha512-82xL9kc+/CMabT071rSIimK3B2Sr9vAiXfvpDVRL5XVhsmFicCkIA9SGn4pk1Nr6i5/jSxRBOBZeIrzbodnUqw==}
-    engines: {node: '>=20'}
 
   prelude-ls@1.2.1:
     resolution: {integrity: sha512-vkcDPrRZo1QZLbn5RLGPpg/WmIQ65qoWWhcGKf/b5eplkkarX0m9z8ppCat4mlOqUsWpyNuYgO3VRyrYHSzX5g==}
@@ -7767,8 +7760,6 @@ snapshots:
       nanoid: 3.3.20
       picocolors: 1.1.1
       source-map-js: 1.2.2
-
-  pqbox@1.1.0: {}
 
   prelude-ls@1.2.1: {}
 

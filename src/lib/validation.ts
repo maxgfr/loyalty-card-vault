@@ -69,35 +69,24 @@ export const cardSchema = z.object({
 })
 
 /**
- * Encrypted payload schema (backups, share links): format version 2 only. No key derivation cost
- * is read from it: they are those of the format version.
+ * Encrypted payload schema
  */
-export const encryptedPayloadSchema = z
-  .object({
-    v: z.literal(2),
-    salt: z.string().min(1),
-    data: z.string().min(1),
-  })
-  .strict()
+const encryptedPayloadSchema = z.object({
+  iv: z.string(),
+  data: z.string(),
+  salt: z.string(),
+  iterations: z.number().int().positive().optional(),
+})
 
 /**
- * Backup data schema: version 2 (encrypted, the only one written), or version 1 without
- * encryption (a plain list of cards, from earlier exports). Any other version is refused.
+ * Backup data schema
  */
-export const backupSchema = z.discriminatedUnion('version', [
-  z.object({
-    version: z.literal(1),
-    exportedAt: z.number().int().positive(),
-    encrypted: z.literal(false),
-    cards: z.array(z.any()),
-  }),
-  z.object({
-    version: z.literal(2),
-    exportedAt: z.number().int().positive(),
-    encrypted: z.literal(true),
-    cards: encryptedPayloadSchema,
-  }),
-])
+export const backupSchema = z.object({
+  version: z.number().int().positive(),
+  exportedAt: z.number().int().positive(),
+  encrypted: z.boolean(),
+  cards: z.union([z.array(z.any()), encryptedPayloadSchema]),
+})
 
 /**
  * Password validation (min 8 chars, at least one letter and one number)

@@ -1,38 +1,19 @@
 import type { EncryptedPayload } from '../types'
-import type { KdfRequest, KdfResponse } from './kdf.worker'
-import { ARGON2, FORMAT_VERSION, label } from './crypto-format'
 
-export { ARGON2, FORMAT_VERSION, label }
+const ALGORITHM = 'AES-GCM'
+const KEY_LENGTH = 256
+const IV_LENGTH = 12
+const SALT_LENGTH = 16
+/** PBKDF2-SHA256 rounds for everything encrypted from now on (OWASP 2023 minimum: 600,000). */
+export const ITERATIONS = 600000
+/** What payloads written before the `iterations` field existed were derived with. */
+const LEGACY_ITERATIONS = 100000
 
 /**
- * Every cryptographic operation of the app goes through pqbox (https://github.com/maxgfr/pqbox),
- * compiled to WebAssembly:
- * - keys from passwords: Argon2id (`passwordDeriveKey`), from a random salt kept with the data,
- *   with the costs of the format version (pqbox's defaults: 64 MiB, 3 passes, 1 lane);
- * - encryption: XChaCha20-Poly1305 with a random 192-bit nonce and a label
- *   `loyalty-card-vault/v2/<purpose>` (e.g. with the card id) authenticated with it. A sealed value is pqbox's ciphertext object (header, nonce,
- *   ciphertext, tag), in base64;
- * - the passkey's key: HKDF-SHA-256 of its PRF output;
- * - random vault keys and share passwords: pqbox's generator (the browser's CSPRNG).
- *
- * pqbox (about 1 MB with its WebAssembly) is loaded on first use, in its own chunk, and Argon2id
- * runs in a worker so the page stays responsive while a key is derived.
+ * Convert ArrayBuffer to Base64 string
  */
-
-type Pqbox = typeof import('pqbox')
-
-let loading: Promise<Pqbox> | null = null
-
-function pqbox(): Promise<Pqbox> {
-  loading ??= import('pqbox')
-  return loading
-}
-
-const KEY_LENGTH = 32
-
-const utf8 = new TextEncoder()
-
-export function bytesToBase64(bytes: Uint8Array): string {
+export function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer)
   let binary = ''
   for (let i = 0; i < bytes.byteLength; i++) {
     binary += String.fromCharCode(bytes[i])
@@ -40,142 +21,233 @@ export function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+/**
+ * Convert Base64 string to ArrayBuffer
+ */
+export function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const binary = atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i)
   }
-  return bytes
+  return bytes.buffer
 }
 
-export function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  return bytesToBase64(new Uint8Array(buffer))
+/**
+ * Generate a random salt
+ */
+function generateSalt(): Uint8Array {
+  return crypto.getRandomValues(new Uint8Array(SALT_LENGTH))
 }
 
-export function base64ToArrayBuffer(base64: string): ArrayBuffer {
-  return base64ToBytes(base64).buffer
+/**
+ * Generate a random IV (Initialization Vector)
+ */
+function generateIV(): Uint8Array {
+  return crypto.getRandomValues(new Uint8Array(IV_LENGTH))
 }
 
-/** A 256-bit key (vault, passkey or password key), as bytes. */
-export type Key = Uint8Array
+/**
+ * Derive a cryptographic key from a password using PBKDF2
+ */
+async function deriveKey(
+  password: string,
+  salt: Uint8Array,
+  iterations: number = ITERATIONS
+): Promise<CryptoKey> {
+  const encoder = new TextEncoder()
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(password),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  )
 
-/** Whether `value` is a key's 32 bytes. */
-export function isKey(value: unknown): value is Key {
-  return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]' && value.byteLength === KEY_LENGTH
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      // TypeScript strict typing issue with ArrayBufferLike vs ArrayBuffer, runtime works fine in all environments
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      salt: salt.buffer as ArrayBuffer,
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    { name: ALGORITHM, length: KEY_LENGTH },
+    false,
+    ['encrypt', 'decrypt']
+  )
 }
 
-/** A key read back from storage, as this page's own bytes; null for anything else. */
-export function asKey(value: unknown): Key | null {
-  return isKey(value) ? new Uint8Array(value) : null
+/**
+ * Encrypt data using AES-GCM
+ */
+export async function encrypt(data: string, password: string): Promise<EncryptedPayload> {
+  const encoder = new TextEncoder()
+  const salt = generateSalt()
+  const iv = generateIV()
+  const key = await deriveKey(password, salt)
+
+  const encryptedBuffer = await crypto.subtle.encrypt(
+    {
+      name: ALGORITHM,
+      // TypeScript strict typing issue with ArrayBufferLike vs ArrayBuffer, runtime works fine in all environments
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      iv: iv.buffer as ArrayBuffer,
+    },
+    key,
+    encoder.encode(data)
+  )
+
+  return {
+    iv: arrayBufferToBase64(iv.buffer as ArrayBuffer),
+    data: arrayBufferToBase64(encryptedBuffer),
+    salt: arrayBufferToBase64(salt.buffer as ArrayBuffer),
+    iterations: ITERATIONS,
+  }
 }
 
-/** A fresh random vault key. */
-export async function randomKey(): Promise<Key> {
-  return (await pqbox()).generateKey()
+/**
+ * Decrypt data using AES-GCM
+ * @throws Error if decryption fails (wrong password or corrupted data)
+ */
+export async function decrypt(payload: EncryptedPayload, password: string): Promise<string> {
+  try {
+    const decoder = new TextDecoder()
+    const saltBuffer = base64ToArrayBuffer(payload.salt)
+    const salt = new Uint8Array(saltBuffer)
+    const ivBuffer = base64ToArrayBuffer(payload.iv)
+    const encryptedData = base64ToArrayBuffer(payload.data)
+    const key = await deriveKey(password, salt, payload.iterations ?? LEGACY_ITERATIONS)
+
+    const decryptedBuffer = await crypto.subtle.decrypt(
+      {
+        name: ALGORITHM,
+        iv: ivBuffer,
+      },
+      key,
+      encryptedData
+    )
+
+    return decoder.decode(decryptedBuffer)
+  } catch {
+    throw new Error('Decryption failed. Wrong password or corrupted data.')
+  }
 }
 
-/** A fresh random salt (16 bytes) for a key derived from a password, in base64. */
-export async function newSalt(): Promise<string> {
-  return bytesToBase64((await pqbox()).passwordGenerateSalt())
-}
+// ---------------------------------------------------------------------------
+// Vault key: derived once from the master password at unlock, kept in memory only
+// (non-extractable), and used to seal every card with a fresh IV.
 
-/** Argon2id in a worker, so that the page keeps responding. */
-function deriveInWorker(request: KdfRequest): Promise<Key> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./kdf.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = (event: MessageEvent<KdfResponse>) => {
-      worker.terminate()
-      if ('key' in event.data) resolve(event.data.key)
-      else reject(new Error(event.data.error))
-    }
-    worker.onerror = event => {
-      worker.terminate()
-      reject(new Error(event.message || 'Key derivation failed'))
-    }
-    worker.postMessage(request)
-  })
-}
-
-/** The key Argon2id derives from `password` and `salt` (base64), with the format's costs. */
-export async function deriveKeyFromPassword(password: string, salt: string): Promise<Key> {
-  const request: KdfRequest = { password, salt: base64ToBytes(salt) }
-  if (typeof Worker !== 'undefined') return deriveInWorker(request)
-  const { passwordDeriveKey } = await pqbox()
-  return passwordDeriveKey(password, request.salt, ARGON2)
-}
-
-/** The key a passkey's PRF output (WebAuthn `prf` extension) seals the vault key with. */
-export async function keyFromPrf(prfOutput: ArrayBuffer): Promise<Key> {
-  const { hkdfSha256 } = await pqbox()
-  return hkdfSha256(new Uint8Array(prfOutput), { info: utf8.encode(label('passkey-prf')), length: KEY_LENGTH })
-}
-
-/** A string sealed with a key: pqbox's XChaCha20-Poly1305 ciphertext object, in base64. */
+/** A string sealed with the vault key (AES-256-GCM). */
 export interface SealedData {
+  iv: string
   data: string
 }
 
-/** Seals `text` under `key`. `context` (a `label(...)`) is authenticated, not encrypted. */
-export async function seal(key: Key, text: string, context: string): Promise<SealedData> {
-  const { encrypt: aeadEncrypt } = await pqbox()
-  return { data: bytesToBase64(aeadEncrypt(key, utf8.encode(text), { aad: utf8.encode(context) })) }
+export function newSalt(): string {
+  return arrayBufferToBase64(generateSalt().buffer as ArrayBuffer)
+}
+
+/** The vault key for a password, from the vault's salt and iteration count. */
+export function deriveVaultKey(password: string, salt: string, iterations: number): Promise<CryptoKey> {
+  return deriveKey(password, new Uint8Array(base64ToArrayBuffer(salt)), iterations)
+}
+
+/**
+ * The same key as `deriveVaultKey`, as raw bytes: what a passkey wraps. Meant to be imported
+ * (`importVaultKey`) or sealed right away, never kept.
+ */
+export async function deriveVaultKeyBits(password: string, salt: string, iterations: number): Promise<ArrayBuffer> {
+  const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, [
+    'deriveBits',
+  ])
+  return crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: base64ToArrayBuffer(salt), iterations, hash: 'SHA-256' },
+    keyMaterial,
+    KEY_LENGTH
+  )
+}
+
+/** The vault key from its raw bytes, non-extractable like `deriveVaultKey`'s. */
+export function importVaultKey(raw: ArrayBuffer): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', raw, { name: ALGORITHM, length: KEY_LENGTH }, false, ['encrypt', 'decrypt'])
+}
+
+/** The key a passkey's PRF output (WebAuthn `prf` extension) seals the vault key with. */
+export async function keyFromPrf(prfOutput: ArrayBuffer): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey'])
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(0),
+      info: new TextEncoder().encode('loyalty-card-vault/passkey'),
+    },
+    material,
+    { name: ALGORITHM, length: KEY_LENGTH },
+    false,
+    ['encrypt', 'decrypt']
+  )
+}
+
+/** Seals `text` under `key`. `context` (e.g. the card id) is authenticated, not encrypted. */
+export async function seal(key: CryptoKey, text: string, context = ''): Promise<SealedData> {
+  const iv = generateIV()
+  const encrypted = await crypto.subtle.encrypt(
+    {
+      name: ALGORITHM,
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      iv: iv.buffer as ArrayBuffer,
+      ...(context ? { additionalData: new TextEncoder().encode(context) } : {}),
+    },
+    key,
+    new TextEncoder().encode(text)
+  )
+  return { iv: arrayBufferToBase64(iv.buffer as ArrayBuffer), data: arrayBufferToBase64(encrypted) }
 }
 
 /** Opens what `seal` produced. @throws Error for another key, another context or tampered data */
-export async function unseal(key: Key, sealed: SealedData, context: string): Promise<string> {
-  const { decrypt: aeadDecrypt } = await pqbox()
+export async function unseal(key: CryptoKey, sealed: SealedData, context = ''): Promise<string> {
   try {
-    const plain = aeadDecrypt(key, base64ToBytes(sealed.data), { aad: utf8.encode(context) })
-    return new TextDecoder('utf-8', { fatal: true }).decode(plain)
+    const decrypted = await crypto.subtle.decrypt(
+      {
+        name: ALGORITHM,
+        iv: base64ToArrayBuffer(sealed.iv),
+        ...(context ? { additionalData: new TextEncoder().encode(context) } : {}),
+      },
+      key,
+      base64ToArrayBuffer(sealed.data)
+    )
+    return new TextDecoder().decode(decrypted)
   } catch {
     throw new Error('Decryption failed. Wrong password or corrupted data.')
   }
 }
 
-/** Encrypts `text` under a key Argon2id derives from `password` and a new salt. */
-export async function encrypt(text: string, password: string, context: string): Promise<EncryptedPayload> {
-  const salt = await newSalt()
-  const key = await deriveKeyFromPassword(password, salt)
-  return { v: FORMAT_VERSION, salt, ...(await seal(key, text, context)) }
-}
-
 /**
- * Decrypts what `encrypt` produced.
- * @throws Error for another format version, a wrong password, another context or tampered data
- */
-export async function decrypt(payload: EncryptedPayload, password: string, context: string): Promise<string> {
-  if (payload.v !== FORMAT_VERSION) throw new Error('Unsupported format version')
-  let key: Key
-  try {
-    key = await deriveKeyFromPassword(password, payload.salt)
-  } catch {
-    throw new Error('Decryption failed. Wrong password or corrupted data.')
-  }
-  return unseal(key, payload, context)
-}
-
-/**
- * Generate a unique ID (not a secret: a record key, also authenticated with the card)
+ * Generate a unique ID
  */
 export function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
 }
 
-/** Uppercase letters and digits without the ambiguous 0, O, 1 and I: 32 symbols, 5 bits each. */
-export const PASSWORD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-
 /**
- * Generate a random password (alphanumeric, no ambiguous characters). 32 characters, and 256 is a
- * multiple of 32: every random byte maps to one without bias, so each character carries 5 bits.
- * At most 32 characters (one per byte of a random key).
+ * Generate a random password (alphanumeric, no ambiguous characters)
  */
-export async function generatePassword(length: number = 8): Promise<string> {
-  if (!Number.isInteger(length) || length < 1 || length > KEY_LENGTH) throw new Error('Invalid password length')
-  const random = await randomKey()
+export function generatePassword(length: number = 8): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // Removed ambiguous chars like 0,O,1,I
   let password = ''
+  const array = new Uint8Array(length)
+  crypto.getRandomValues(array)
+
   for (let i = 0; i < length; i++) {
-    password += PASSWORD_CHARS[random[i] % PASSWORD_CHARS.length]
+    password += chars[array[i] % chars.length]
   }
+
   return password
 }

@@ -1,29 +1,25 @@
 import { openDB, type IDBPDatabase } from 'idb'
-import type { LoyaltyCard, AppSettings } from '../types'
+import type { LoyaltyCard, AppSettings, EncryptedPayload } from '../types'
 import {
   arrayBufferToBase64,
   base64ToArrayBuffer,
-  base64ToBytes,
-  bytesToBase64,
-  deriveKeyFromPassword,
-  asKey,
-  isKey,
+  deriveVaultKey,
+  deriveVaultKeyBits,
+  importVaultKey,
+  ITERATIONS,
   keyFromPrf,
-  label,
   newSalt,
-  randomKey,
   seal,
   unseal,
-  type Key,
   type SealedData,
 } from './crypto'
 import { createPasskey, getPrfOutput } from './passkey'
 import { sortByRecentUse } from './card-order'
 
 /**
- * The vault, in IndexedDB. Every card is sealed with XChaCha20-Poly1305 (pqbox) under a key derived
- * from the master password with Argon2id (64 MiB, 3 passes, the costs of the format version). The key exists only in memory while the
- * vault is unlocked; it is never stored, nor is the password. IndexedDB belongs to the origin, which
+ * The vault, in IndexedDB. Every card is sealed with AES-256-GCM under a key derived from the
+ * master password (PBKDF2-SHA256, 600,000 rounds). The key exists only in memory while the vault
+ * is unlocked; it is never stored, nor is the password. IndexedDB belongs to the origin, which
  * every maxgfr.github.io app shares: without the password, what they can read is ciphertext.
  *
  * A vault can also have no password at all: its key is then random, and only its passkey opens it,
@@ -33,8 +29,8 @@ import { sortByRecentUse } from './card-order'
  * Two opt-in shortcuts open the vault without typing the password:
  * - a passkey (Touch ID, Face ID, fingerprint): the key's raw bytes, sealed under a key derived from
  *   the passkey's PRF output, which only the authenticator gives back, after user verification;
- * - "don't ask on this device": the key itself kept in IndexedDB. Anyone holding the device, and
- *   any script of the origin, can then read it.
+ * - "don't ask on this device": the key itself (a non-extractable CryptoKey) kept in IndexedDB.
+ *   Anyone holding the device, and any script of the origin, can then use it.
  */
 
 const DB_NAME = 'loyalty-card-vault'
@@ -44,33 +40,33 @@ const SETTINGS_STORE = 'settings'
 const VAULT_KEY = 'vault'
 /** Sealed under the vault key to recognise the right password, even with no cards. */
 const CHECK_TEXT = 'loyalty-card-vault'
-const CHECK_CONTEXT = label('vault-check')
+const CHECK_CONTEXT = 'vault-check'
 const PASSKEY_KEY = 'passkey'
-const PASSKEY_CONTEXT = label('passkey')
+const PASSKEY_CONTEXT = 'vault-passkey'
 const DEVICE_KEY = 'deviceKey'
 
 /** What the settings store keeps about the vault: never the password or the key. */
 export type VaultMeta = PasswordVaultMeta | PasskeyVaultMeta
 
-/** The key is Argon2id(password, salt), with the costs of format version 2 (never stored). */
+/** The key is PBKDF2-SHA256(password, salt, iterations). */
 export interface PasswordVaultMeta {
-  version: 2
-  kdf: 'argon2id'
-  /** Base64 of the random salt */
+  version: 1
+  kdf: 'PBKDF2-SHA256'
+  iterations: number
   salt: string
   check: SealedData
 }
 
 /** No password: the key is random, and only the passkey record opens it. */
 export interface PasskeyVaultMeta {
-  version: 2
+  version: 1
   kdf: 'none'
   check: SealedData
 }
 
 /** A passkey that opens the vault: the vault key's raw bytes, sealed under its PRF output. */
 export interface PasskeyRecord {
-  version: 2
+  version: 1
   /** Base64 of the credential's raw id */
   credentialId: string
   /** Base64 of the salt the PRF is evaluated with */
@@ -80,11 +76,10 @@ export interface PasskeyRecord {
 
 /** A card as stored: sealed under the vault key, its id authenticated with it. */
 export interface SealedCard extends SealedData {
-  v: 2
+  v: 1
 }
 
-/** Also what earlier versions left: cards in clear, or sealed in a format this one no longer reads. */
-type StoredCard = SealedCard | LoyaltyCard | Record<string, unknown>
+type StoredCard = SealedCard | LoyaltyCard | EncryptedPayload
 
 interface CardVaultDB {
   cards: {
@@ -93,7 +88,7 @@ interface CardVaultDB {
   }
   settings: {
     key: string
-    value: AppSettings | string | boolean | number | VaultMeta | PasskeyRecord | Key
+    value: AppSettings | string | boolean | number | VaultMeta | PasskeyRecord | CryptoKey
   }
 }
 
@@ -127,9 +122,9 @@ let dbInstance: IDBPDatabase<CardVaultDB> | null = null
  * once the passkey was used, to seal the vault key again without a second prompt.
  */
 interface Session {
-  key: Key
+  key: CryptoKey
   meta: VaultMeta
-  prfKey?: Key
+  prfKey?: CryptoKey
 }
 let session: Session | null = null
 
@@ -158,7 +153,7 @@ async function initDB(): Promise<IDBPDatabase<CardVaultDB>> {
 }
 
 function isSealed(value: StoredCard): value is SealedCard {
-  return 'v' in value && value.v === 2 && typeof value.data === 'string'
+  return 'v' in value && value.v === 1 && 'iv' in value && 'data' in value
 }
 
 function isPlainCard(value: StoredCard): value is LoyaltyCard {
@@ -166,7 +161,7 @@ function isPlainCard(value: StoredCard): value is LoyaltyCard {
 }
 
 function cardContext(id: string): string {
-  return label(`card:${id}`)
+  return `card:${id}`
 }
 
 function unlocked(): Session {
@@ -174,32 +169,22 @@ function unlocked(): Session {
   return session
 }
 
-async function sealCard(key: Key, card: LoyaltyCard): Promise<SealedCard> {
-  return { v: 2, ...(await seal(key, JSON.stringify(card), cardContext(card.id))) }
+async function sealCard(key: CryptoKey, card: LoyaltyCard): Promise<SealedCard> {
+  return { v: 1, ...(await seal(key, JSON.stringify(card), cardContext(card.id))) }
 }
 
 function hasPasswordMeta(meta: VaultMeta): meta is PasswordVaultMeta {
-  return meta.kdf === 'argon2id'
-}
-
-/** A new password vault record: the key's Argon2id salt and the check sealed under it. */
-async function passwordMeta(key: Key, salt: string): Promise<PasswordVaultMeta> {
-  return { version: 2, kdf: 'argon2id', salt, check: await seal(key, CHECK_TEXT, CHECK_CONTEXT) }
-}
-
-async function passkeyMeta(key: Key): Promise<PasskeyVaultMeta> {
-  return { version: 2, kdf: 'none', check: await seal(key, CHECK_TEXT, CHECK_CONTEXT) }
+  return meta.kdf === 'PBKDF2-SHA256'
 }
 
 type Write =
-  /** `undefined` deletes the key */
-  | { store: typeof CARDS_STORE; key: string; value: StoredCard | undefined }
+  | { store: typeof CARDS_STORE; key: string; value: StoredCard }
   /** `undefined` deletes the key */
   | { store: typeof SETTINGS_STORE; key: string; value: CardVaultDB['settings']['value'] | undefined }
 
 /**
- * Applies every write in one transaction, in order: all or nothing. Encrypt before calling: a
- * transaction cannot wait on anything else (loading pqbox, deriving a key) without committing early.
+ * Applies every write in one transaction: all or nothing. Encrypt before calling: a transaction
+ * cannot wait on WebCrypto without committing early.
  * @throws the first refused write (nothing is changed then)
  */
 async function writeAll(writes: Write[]): Promise<void> {
@@ -212,8 +197,8 @@ async function writeAll(writes: Write[]): Promise<void> {
   // A put can also throw at once (e.g. DataCloneError): count that as a refused write too.
   const attempt = (write: Write): Promise<unknown> => {
     try {
-      const store = write.store === CARDS_STORE ? cards : settings
-      return write.value === undefined ? store.delete(write.key) : store.put(write.value, write.key)
+      if (write.store === CARDS_STORE) return cards.put(write.value, write.key)
+      return write.value === undefined ? settings.delete(write.key) : settings.put(write.value, write.key)
     } catch (error) {
       return Promise.reject(error)
     }
@@ -232,69 +217,56 @@ async function writeAll(writes: Write[]): Promise<void> {
   await tx.done
 }
 
-/**
- * The writes that start a new vault from what is in the database: cards an earlier version left in
- * clear text are sealed under `key`; anything else (cards, passkey record or device key of a vault
- * in a format this version no longer reads) is removed. The new vault's own records come after.
- */
-async function newVaultWrites(key: Key): Promise<Write[]> {
+/** The writes that replace the cards an earlier version left in clear text with sealed ones. */
+async function sealPlainCards(key: CryptoKey): Promise<Write[]> {
   const db = await initDB()
-  const writes: Write[] = []
-  for (const id of await db.getAllKeys(CARDS_STORE)) {
-    const value = await db.get(CARDS_STORE, id)
-    writes.push({
-      store: CARDS_STORE,
-      key: String(id),
-      value: value && isPlainCard(value) ? await sealCard(key, value) : undefined,
-    })
-  }
-  writes.push({ store: SETTINGS_STORE, key: PASSKEY_KEY, value: undefined })
-  writes.push({ store: SETTINGS_STORE, key: DEVICE_KEY, value: undefined })
-  return writes
+  const plain = (await db.getAll(CARDS_STORE)).filter(isPlainCard)
+  return Promise.all(
+    plain.map(async card => ({ store: CARDS_STORE, key: card.id, value: await sealCard(key, card) }) as const)
+  )
 }
 
 /** A new passkey, and the record that seals the vault key's raw bytes under its PRF output. */
-async function registerPasskey(raw: Key): Promise<{ record: PasskeyRecord; prfKey: Key }> {
+async function registerPasskey(raw: ArrayBuffer): Promise<{ record: PasskeyRecord; prfKey: CryptoKey }> {
   const prfSalt = crypto.getRandomValues(new Uint8Array(32)).buffer
   const { credentialId, prfOutput } = await createPasskey(prfSalt)
   const prfKey = await keyFromPrf(prfOutput)
   const record: PasskeyRecord = {
-    version: 2,
+    version: 1,
     credentialId,
     prfSalt: arrayBufferToBase64(prfSalt),
-    wrapped: await seal(prfKey, bytesToBase64(raw), PASSKEY_CONTEXT),
+    wrapped: await seal(prfKey, arrayBufferToBase64(raw), PASSKEY_CONTEXT),
   }
   return { record, prfKey }
 }
 
 /** Asks for the passkey and returns the key from its PRF output, checked against `record`. */
-async function promptPasskey(record: PasskeyRecord): Promise<{ prfKey: Key; raw: Key }> {
+async function promptPasskey(record: PasskeyRecord): Promise<{ prfKey: CryptoKey; raw: ArrayBuffer }> {
   const prfOutput = await getPrfOutput(record.credentialId, base64ToArrayBuffer(record.prfSalt))
   const prfKey = await keyFromPrf(prfOutput)
-  let raw: Uint8Array
   try {
-    raw = base64ToBytes(await unseal(prfKey, record.wrapped, PASSKEY_CONTEXT))
+    return { prfKey, raw: base64ToArrayBuffer(await unseal(prfKey, record.wrapped, PASSKEY_CONTEXT)) }
   } catch {
     throw new PasskeyMismatchError()
   }
-  if (!isKey(raw)) throw new PasskeyMismatchError()
-  return { prfKey, raw }
 }
 
-/** The vault record; a record in a format this version no longer reads counts as no vault. */
 async function getVaultMeta(): Promise<VaultMeta | undefined> {
   const db = await initDB()
-  const meta = (await db.get(SETTINGS_STORE, VAULT_KEY)) as VaultMeta | { version?: unknown } | undefined
-  return meta?.version === 2 ? (meta as VaultMeta) : undefined
+  return (await db.get(SETTINGS_STORE, VAULT_KEY)) as VaultMeta | undefined
 }
 
 /** Whether `key` is the vault's key. */
-async function opensVault(key: Key, meta: VaultMeta): Promise<boolean> {
+async function opensVault(key: CryptoKey, meta: VaultMeta): Promise<boolean> {
   try {
     return (await unseal(key, meta.check, CHECK_CONTEXT)) === CHECK_TEXT
   } catch {
     return false
   }
+}
+
+function isCryptoKey(value: unknown): value is CryptoKey {
+  return typeof value === 'object' && value !== null && 'algorithm' in value && 'usages' in value
 }
 
 /**
@@ -307,10 +279,9 @@ export async function getVaultState(): Promise<VaultState> {
   if (!meta) return 'none'
 
   const db = await initDB()
-  const stored = await db.get(SETTINGS_STORE, DEVICE_KEY)
-  if (stored !== undefined) {
-    const deviceKey = asKey(stored)
-    if (deviceKey && (await opensVault(deviceKey, meta))) {
+  const deviceKey = await db.get(SETTINGS_STORE, DEVICE_KEY)
+  if (deviceKey !== undefined) {
+    if (isCryptoKey(deviceKey) && (await opensVault(deviceKey, meta))) {
       session = { key: deviceKey, meta }
       return 'unlocked'
     }
@@ -334,11 +305,17 @@ export async function countPlainCards(): Promise<number> {
  */
 export async function createVault(password: string): Promise<void> {
   if (await getVaultMeta()) throw new Error('A vault already exists')
-  const salt = await newSalt()
-  const key = await deriveKeyFromPassword(password, salt)
-  const meta = await passwordMeta(key, salt)
+  const salt = newSalt()
+  const key = await deriveVaultKey(password, salt, ITERATIONS)
+  const meta: PasswordVaultMeta = {
+    version: 1,
+    kdf: 'PBKDF2-SHA256',
+    iterations: ITERATIONS,
+    salt,
+    check: await seal(key, CHECK_TEXT, CHECK_CONTEXT),
+  }
   await writeAll([
-    ...(await newVaultWrites(key)),
+    ...(await sealPlainCards(key)),
     { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
     { store: SETTINGS_STORE, key: 'useEncryption', value: true },
   ])
@@ -352,11 +329,12 @@ export async function createVault(password: string): Promise<void> {
  */
 export async function createVaultWithPasskey(): Promise<void> {
   if (await getVaultMeta()) throw new Error('A vault already exists')
-  const key = await randomKey()
-  const meta = await passkeyMeta(key)
-  const { record, prfKey } = await registerPasskey(key)
+  const raw = crypto.getRandomValues(new Uint8Array(32)).buffer
+  const key = await importVaultKey(raw)
+  const meta: PasskeyVaultMeta = { version: 1, kdf: 'none', check: await seal(key, CHECK_TEXT, CHECK_CONTEXT) }
+  const { record, prfKey } = await registerPasskey(raw)
   await writeAll([
-    ...(await newVaultWrites(key)),
+    ...(await sealPlainCards(key)),
     { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
     { store: SETTINGS_STORE, key: PASSKEY_KEY, value: record },
     { store: SETTINGS_STORE, key: 'useEncryption', value: true },
@@ -370,10 +348,10 @@ export async function createVaultWithPasskey(): Promise<void> {
  */
 export async function createVaultWithoutLock(): Promise<void> {
   if (await getVaultMeta()) throw new Error('A vault already exists')
-  const key = await randomKey()
-  const meta = await passkeyMeta(key)
+  const key = await importVaultKey(crypto.getRandomValues(new Uint8Array(32)).buffer)
+  const meta: PasskeyVaultMeta = { version: 1, kdf: 'none', check: await seal(key, CHECK_TEXT, CHECK_CONTEXT) }
   await writeAll([
-    ...(await newVaultWrites(key)),
+    ...(await sealPlainCards(key)),
     { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
     { store: SETTINGS_STORE, key: DEVICE_KEY, value: key },
     { store: SETTINGS_STORE, key: 'useEncryption', value: true },
@@ -398,7 +376,7 @@ export async function unlockVault(password: string): Promise<void> {
   const meta = await getVaultMeta()
   if (!meta) throw new Error('No vault to unlock')
   if (!hasPasswordMeta(meta)) throw new Error('This vault has no password')
-  const key = await deriveKeyFromPassword(password, meta.salt)
+  const key = await deriveVaultKey(password, meta.salt, meta.iterations)
   if (!(await opensVault(key, meta))) throw new WrongPasswordError()
   session = { key, meta }
 }
@@ -418,8 +396,7 @@ export async function lockVault(): Promise<void> {
 
 async function getPasskeyRecord(): Promise<PasskeyRecord | undefined> {
   const db = await initDB()
-  const record = (await db.get(SETTINGS_STORE, PASSKEY_KEY)) as PasskeyRecord | { version?: unknown } | undefined
-  return record?.version === 2 ? (record as PasskeyRecord) : undefined
+  return (await db.get(SETTINGS_STORE, PASSKEY_KEY)) as PasskeyRecord | undefined
 }
 
 /** Whether a passkey can unlock the vault. */
@@ -428,8 +405,8 @@ export async function hasPasskeyUnlock(): Promise<boolean> {
 }
 
 /**
- * Registers a passkey that unlocks the vault. With a password, it is asked again to confirm who
- * asks, and the key it derives is the one sealed under the passkey.
+ * Registers a passkey that unlocks the vault. With a password, it is asked again: the key in memory
+ * is non-extractable, so its raw bytes are derived from the password once more, to be sealed.
  * Without a password (a vault without a lock), the vault gets a new random key instead: every card
  * is sealed again under it, with the device key, in one transaction.
  * @throws VaultLockedError, WrongPasswordError, PasskeyUnsupportedError, PasskeyCancelledError
@@ -439,10 +416,11 @@ export async function enablePasskeyUnlock(password?: string): Promise<void> {
   const db = await initDB()
   if (!hasPasswordMeta(current.meta)) {
     if (await getPasskeyRecord()) throw new Error('This vault already opens with its passkey')
-    const key = await randomKey()
-    const meta = await passkeyMeta(key)
+    const raw = crypto.getRandomValues(new Uint8Array(32)).buffer
+    const key = await importVaultKey(raw)
+    const meta: PasskeyVaultMeta = { version: 1, kdf: 'none', check: await seal(key, CHECK_TEXT, CHECK_CONTEXT) }
     const writes = await resealCards(current.key, key)
-    const { record, prfKey } = await registerPasskey(key)
+    const { record, prfKey } = await registerPasskey(raw)
     writes.push({ store: SETTINGS_STORE, key: VAULT_KEY, value: meta })
     writes.push({ store: SETTINGS_STORE, key: PASSKEY_KEY, value: record })
     if ((await db.get(SETTINGS_STORE, DEVICE_KEY)) !== undefined) {
@@ -453,8 +431,8 @@ export async function enablePasskeyUnlock(password?: string): Promise<void> {
     return
   }
 
-  const raw = await deriveKeyFromPassword(password ?? '', current.meta.salt)
-  if (!(await opensVault(raw, current.meta))) throw new WrongPasswordError()
+  const raw = await deriveVaultKeyBits(password ?? '', current.meta.salt, current.meta.iterations)
+  if (!(await opensVault(await importVaultKey(raw), current.meta))) throw new WrongPasswordError()
 
   const { record, prfKey } = await registerPasskey(raw)
   await db.put(SETTINGS_STORE, record, PASSKEY_KEY)
@@ -462,7 +440,7 @@ export async function enablePasskeyUnlock(password?: string): Promise<void> {
 }
 
 /** The writes that seal every card readable under `oldKey` again under `newKey`. */
-async function resealCards(oldKey: Key, newKey: Key): Promise<Write[]> {
+async function resealCards(oldKey: CryptoKey, newKey: CryptoKey): Promise<Write[]> {
   const db = await initDB()
   const writes: Write[] = []
   for (const id of await db.getAllKeys(CARDS_STORE)) {
@@ -492,7 +470,13 @@ export async function unlockWithPasskey(): Promise<void> {
   const record = await getPasskeyRecord()
   if (!meta || !record) throw new Error('No passkey to unlock with')
 
-  const { prfKey, raw: key } = await promptPasskey(record)
+  const { prfKey, raw } = await promptPasskey(record)
+  let key: CryptoKey
+  try {
+    key = await importVaultKey(raw)
+  } catch {
+    throw new PasskeyMismatchError()
+  }
   if (!(await opensVault(key, meta))) throw new PasskeyMismatchError()
   session = { key, meta, prfKey }
 }
@@ -535,13 +519,23 @@ export async function setVaultPassword(newPassword: string, currentPassword?: st
   } else if (hasPasswordMeta(current.meta)) {
     const confirmed =
       currentPassword !== undefined &&
-      (await opensVault(await deriveKeyFromPassword(currentPassword, current.meta.salt), current.meta))
+      (await opensVault(
+        await deriveVaultKey(currentPassword, current.meta.salt, current.meta.iterations),
+        current.meta
+      ))
     if (!confirmed) throw new WrongPasswordError()
   }
 
-  const salt = await newSalt()
-  const key = await deriveKeyFromPassword(newPassword, salt)
-  const meta = await passwordMeta(key, salt)
+  const salt = newSalt()
+  const raw = await deriveVaultKeyBits(newPassword, salt, ITERATIONS)
+  const key = await importVaultKey(raw)
+  const meta: PasswordVaultMeta = {
+    version: 1,
+    kdf: 'PBKDF2-SHA256',
+    iterations: ITERATIONS,
+    salt,
+    check: await seal(key, CHECK_TEXT, CHECK_CONTEXT),
+  }
 
   const writes = await resealCards(current.key, key)
   writes.push({ store: SETTINGS_STORE, key: VAULT_KEY, value: meta })
@@ -549,7 +543,7 @@ export async function setVaultPassword(newPassword: string, currentPassword?: st
     writes.push({
       store: SETTINGS_STORE,
       key: PASSKEY_KEY,
-      value: { ...record, wrapped: await seal(prfKey, bytesToBase64(key), PASSKEY_CONTEXT) },
+      value: { ...record, wrapped: await seal(prfKey, arrayBufferToBase64(raw), PASSKEY_CONTEXT) },
     })
   }
   if ((await db.get(SETTINGS_STORE, DEVICE_KEY)) !== undefined) {
@@ -566,8 +560,8 @@ export async function isDeviceRemembered(): Promise<boolean> {
 }
 
 /**
- * "Don't ask on this device": keeps the vault key in IndexedDB, so that the app opens unlocked.
- * Off forgets it.
+ * "Don't ask on this device": keeps the vault key (non-extractable) in IndexedDB, so that the app
+ * opens unlocked. Off forgets it.
  * @throws VaultLockedError (to turn it on), Error to turn it off when it is the only way in
  */
 export async function setRememberDevice(remember: boolean): Promise<void> {
@@ -581,12 +575,12 @@ export async function setRememberDevice(remember: boolean): Promise<void> {
 }
 
 /**
- * The vault key and its Argon2id salt, to write backups the master password opens; null for a
- * vault without a password (a backup then needs one of its own).
+ * The vault's salt and rounds, to write backups the master password opens; null for a vault
+ * without a password (a backup then needs one of its own).
  */
-export function vaultKdf(): { key: Key; salt: string } | null {
+export function vaultKdf(): { key: CryptoKey; salt: string; iterations: number } | null {
   const { key, meta } = unlocked()
-  return hasPasswordMeta(meta) ? { key, salt: meta.salt } : null
+  return hasPasswordMeta(meta) ? { key, salt: meta.salt, iterations: meta.iterations } : null
 }
 
 /**
