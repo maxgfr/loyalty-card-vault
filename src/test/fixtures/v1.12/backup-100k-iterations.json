@@ -1,0 +1,41 @@
+{
+  "_source": "Written by loyalty-card-vault 1.12 (src/test/legacy-1.12, frozen from 2441191) through src/test/legacy-1.12/generate-fixtures.test.ts. Do not edit.",
+  "password": "Old-Backup-100k",
+  "cards": [
+    {
+      "id": "1730000000000-groc001",
+      "name": "Grocery Club",
+      "storeName": "Grocery",
+      "barcodeData": "4006381333931",
+      "barcodeFormat": "EAN_13",
+      "color": "#2E7D32",
+      "tags": [
+        "food",
+        "weekly"
+      ],
+      "createdAt": 1730000000000,
+      "updatedAt": 1730000100000,
+      "lastUsedAt": 1730000200000
+    },
+    {
+      "id": "1730000000001-book002",
+      "name": "Librairie Étoile ✨",
+      "barcodeData": "LIB-2024-ÉTOILE",
+      "barcodeFormat": "QR_CODE",
+      "color": "#6366F1",
+      "notes": "Carte fidélité: 10 % après 5 achats",
+      "createdAt": 1730000000001,
+      "updatedAt": 1730000000001
+    },
+    {
+      "id": "1730000000002-fuel003",
+      "name": "Fuel Rewards",
+      "barcodeData": "FUEL123456",
+      "barcodeFormat": "CODE_128",
+      "color": "#FF5733",
+      "createdAt": 1730000000002,
+      "updatedAt": 1730000000002
+    }
+  ],
+  "file": "{\n  \"version\": 1,\n  \"exportedAt\": 1730000400000,\n  \"encrypted\": true,\n  \"cards\": {\n    \"iv\": \"NGj5OKYvv5pawgny\",\n    \"data\": \"6PsBydZ4u3A+hB/GvNjakxjEVYsg9ns9FfkGK7Q1QFpHeWpsTfz51WUMtic7FUi7cH4TE5TAtPHDjDtv5t7WM7XkNHFyMtidcwvXyMU3kvp2t/kyVja8Hgl9BcxpGb7R/quzqd2g6dq/VU72n7D9OMlal+JWlgIDtzVB4l6d/JH35GGyM7rILcTji+ZudGbNTzKTSQ9Co51iBAJc0eqFldqGhAlaYQrqWIzq4wr8SDRuEIuzh9RoxCwftA76xqqgb6lES/yswi9oWV2Ctj/OnJh//819GW/eSv4md9ORjyHyFxSPlHFXVTNiv0iNduMgzXdZ+swLlkHfPzxSf86sMX4doIrvju0vvX5FFhQWa8CsBueDGpxmv8SFzLK8UMnoBCyMjOWQboxVEHhC86zwBOIMjcQ4O/TVRkS/WMn5w0hnOYcAbi61c+zDa6QgOA7tmftZCQmN5Fk9FgW2gC/1gfaDOprCwe1qWPaIxI5NiezF/QLLwIKvp1pWApsvRFH60pfOz1q7bRtf0AJTq/8BUs0oN/13ZvT0+EJhLXViQ2ytNuFdwaC4o0gIhYLERydqZvaPlkwdKKN1BF3NMy+DfmCe5H5jfVcg7qbii0CUujIerNkDwnknawg5p7xY2fxw5Vs9NGWUs1fsFYX2OMqtXBHAjTHj1Yeyax0WURAWZxXrHHXW27t9NAQa//MPbwFkVpnCAWXjGNRQphnamtEhQsk0RzIWGWeu22YlPEW3H9c8/rZIJ69C+wqisZdu1iGK9G/DXWTrCAVR1M3JvtBr7yFbIkCEoNRm7iC8M0XUVw3Pb1fhBdldiIeWXNWoBByU00syWVO4aNjIhrGtk7dydtbHqjVOeXA36LXmTO7qvldos0MmCGrVKOY+GqSNeJzcDk5hY8W2Wz3uMTZ5v3Q=\",\n    \"salt\": \"9yYePku8YSSj/YTbvJu5HQ==\"\n  }\n}"
+}

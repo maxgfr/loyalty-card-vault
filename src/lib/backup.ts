@@ -1,14 +1,24 @@
 import type { BackupData, EncryptedPayload, LoyaltyCard } from '../types'
 import { getAllCards, importCardsRaw, vaultKdf } from './storage'
-import { decrypt, encrypt, seal, unseal } from './crypto'
+import { decrypt, deriveKeyFromPassword, encrypt, FORMAT_VERSION, LABELS, seal, unseal, unwrapKey, type Key } from './crypto'
+import { legacyDecrypt, type LegacyPayload } from './legacy-crypto'
 import { validateBackup } from './validation'
 
+/** Authenticated with every backup's cards, so that no other payload passes for one. */
+const BACKUP_CONTEXT = LABELS.backup
+
 /**
- * A backup is a JSON file (BackupData). New backups are always encrypted: `cards` is an
- * EncryptedPayload of the cards' JSON, AES-256-GCM under PBKDF2-SHA256(master password, salt,
- * iterations), so the master password opens it in any vault. A vault without a password (passkey
- * only) encrypts it under a password given for this backup, in the same format. Unencrypted
- * backups of earlier versions (`encrypted: false`, `cards` a plain array) can still be imported.
+ * A backup is a JSON file (BackupData). New backups are always encrypted (version 2): `cards` is an
+ * EncryptedPayload of the cards' JSON, XChaCha20-Poly1305 (pqbox):
+ * - from a vault with a password: sealed under the vault's data key, with the salt of the
+ *   password's Argon2id key and the data key wrapped under it (`key`, as in the vault record), so
+ *   that the master password opens it in any vault;
+ * - from a vault without a password (passkey only, no lock, or a password not typed since the vault
+ *   was moved from 1.12): under the key Argon2id derives from a password given for this backup,
+ *   with a salt of its own.
+ * Backups of earlier versions still import: version 1 unencrypted (`cards` a plain array) or
+ * encrypted by 1.12 and earlier (PBKDF2-SHA256, AES-GCM, `legacy-crypto.ts`). Any other version is
+ * refused.
  */
 export class BackupPasswordRequiredError extends Error {
   constructor() {
@@ -26,15 +36,20 @@ export async function exportBackup(password?: string): Promise<Blob> {
   const kdf = vaultKdf()
   let payload: EncryptedPayload
   if (kdf) {
-    payload = { ...(await seal(kdf.key, JSON.stringify(cards))), salt: kdf.salt, iterations: kdf.iterations }
+    payload = {
+      v: FORMAT_VERSION,
+      salt: kdf.salt,
+      ...(kdf.wrapped ? { key: kdf.wrapped } : {}),
+      ...(await seal(kdf.key, JSON.stringify(cards), BACKUP_CONTEXT)),
+    }
   } else if (password) {
-    payload = await encrypt(JSON.stringify(cards), password)
+    payload = await encrypt(JSON.stringify(cards), password, BACKUP_CONTEXT)
   } else {
     throw new BackupPasswordRequiredError()
   }
 
   const backupData: BackupData = {
-    version: 1,
+    version: 2,
     exportedAt: Date.now(),
     encrypted: true,
     cards: payload,
@@ -59,18 +74,29 @@ function cardsIn(list: unknown[]): LoyaltyCard[] {
   )
 }
 
+const DECRYPTION_FAILED = 'Decryption failed. Wrong password or corrupted data.'
+
 async function openPayload(payload: EncryptedPayload, password?: string): Promise<string | null> {
   const kdf = vaultKdf()
   // Exported from this vault: its key opens it without asking.
-  if (kdf && payload.salt === kdf.salt && payload.iterations === kdf.iterations) {
+  if (kdf && payload.salt === kdf.salt) {
     try {
-      return await unseal(kdf.key, payload)
+      return await unseal(kdf.key, payload, BACKUP_CONTEXT)
     } catch {
       // Same salt by chance only: try the password below
     }
   }
   if (!password) return null
-  return decrypt(payload, password)
+  if (!payload.key) return decrypt(payload, password, BACKUP_CONTEXT)
+
+  // The data key of the vault it came from, wrapped under the master password's key
+  let key: Key
+  try {
+    key = await unwrapKey(await deriveKeyFromPassword(password, payload.salt), { data: payload.key }, LABELS.vaultKey)
+  } catch {
+    throw new Error(DECRYPTION_FAILED)
+  }
+  return unseal(key, payload, BACKUP_CONTEXT)
 }
 
 export async function importBackup(file: File, password?: string): Promise<BackupImportResult> {
@@ -82,7 +108,13 @@ export async function importBackup(file: File, password?: string): Promise<Backu
     if (Array.isArray(backupData.cards)) {
       list = backupData.cards
     } else {
-      const json = await openPayload(backupData.cards as EncryptedPayload, password)
+      let json: string | null
+      if (backupData.version === 1) {
+        // Encrypted by 1.12 or earlier: only its password opens it
+        json = password ? await legacyDecrypt(backupData.cards as LegacyPayload, password) : null
+      } else {
+        json = await openPayload(backupData.cards as EncryptedPayload, password)
+      }
       if (json === null) return { success: false, cardCount: 0, needsPassword: true }
       const parsed: unknown = JSON.parse(json)
       list = Array.isArray(parsed) ? parsed : []

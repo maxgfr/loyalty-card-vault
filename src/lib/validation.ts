@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LEGACY_MAX_ITERATIONS } from './legacy-crypto'
 
 /**
  * Barcode format enum
@@ -69,24 +70,56 @@ export const cardSchema = z.object({
 })
 
 /**
- * Encrypted payload schema
+ * Encrypted payload schema (backups, share links), format version 2. No key derivation cost is
+ * read from it: they are those of the format version. `key` is the vault's data key wrapped under
+ * the password's key, in backups of a password vault.
  */
-const encryptedPayloadSchema = z.object({
-  iv: z.string(),
-  data: z.string(),
-  salt: z.string(),
-  iterations: z.number().int().positive().optional(),
-})
+export const encryptedPayloadSchema = z
+  .object({
+    v: z.literal(2),
+    salt: z.string().min(1),
+    data: z.string().min(1),
+    key: z.string().min(1).optional(),
+  })
+  .strict()
 
 /**
- * Backup data schema
+ * A payload encrypted under a password by 1.12 and earlier (format version 1: PBKDF2-SHA256,
+ * AES-GCM), still read. Its round count is bounded before any work (absent: 100,000).
  */
-export const backupSchema = z.object({
-  version: z.number().int().positive(),
-  exportedAt: z.number().int().positive(),
-  encrypted: z.boolean(),
-  cards: z.union([z.array(z.any()), encryptedPayloadSchema]),
-})
+export const legacyPayloadSchema = z
+  .object({
+    iv: z.string().min(1),
+    data: z.string().min(1),
+    salt: z.string().min(1),
+    iterations: z.number().int().min(1).max(LEGACY_MAX_ITERATIONS).optional(),
+  })
+  .strict()
+
+/**
+ * Backup data schema: version 2 (encrypted, the only one written), or version 1, from earlier
+ * exports: a plain list of cards, or encrypted in format version 1. Any other version is refused.
+ */
+export const backupSchema = z.union([
+  z.object({
+    version: z.literal(1),
+    exportedAt: z.number().int().positive(),
+    encrypted: z.literal(false),
+    cards: z.array(z.any()),
+  }),
+  z.object({
+    version: z.literal(1),
+    exportedAt: z.number().int().positive(),
+    encrypted: z.literal(true),
+    cards: legacyPayloadSchema,
+  }),
+  z.object({
+    version: z.literal(2),
+    exportedAt: z.number().int().positive(),
+    encrypted: z.literal(true),
+    cards: encryptedPayloadSchema,
+  }),
+])
 
 /**
  * Password validation (min 8 chars, at least one letter and one number)

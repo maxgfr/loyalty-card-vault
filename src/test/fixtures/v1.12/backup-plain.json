@@ -1,0 +1,40 @@
+{
+  "_source": "Written by loyalty-card-vault 1.12 (src/test/legacy-1.12, frozen from 2441191) through src/test/legacy-1.12/generate-fixtures.test.ts. Do not edit.",
+  "cards": [
+    {
+      "id": "1730000000000-groc001",
+      "name": "Grocery Club",
+      "storeName": "Grocery",
+      "barcodeData": "4006381333931",
+      "barcodeFormat": "EAN_13",
+      "color": "#2E7D32",
+      "tags": [
+        "food",
+        "weekly"
+      ],
+      "createdAt": 1730000000000,
+      "updatedAt": 1730000100000,
+      "lastUsedAt": 1730000200000
+    },
+    {
+      "id": "1730000000001-book002",
+      "name": "Librairie Étoile ✨",
+      "barcodeData": "LIB-2024-ÉTOILE",
+      "barcodeFormat": "QR_CODE",
+      "color": "#6366F1",
+      "notes": "Carte fidélité: 10 % après 5 achats",
+      "createdAt": 1730000000001,
+      "updatedAt": 1730000000001
+    },
+    {
+      "id": "1730000000002-fuel003",
+      "name": "Fuel Rewards",
+      "barcodeData": "FUEL123456",
+      "barcodeFormat": "CODE_128",
+      "color": "#FF5733",
+      "createdAt": 1730000000002,
+      "updatedAt": 1730000000002
+    }
+  ],
+  "file": "{\n  \"version\": 1,\n  \"exportedAt\": 1730000300000,\n  \"encrypted\": false,\n  \"cards\": [\n    {\n      \"id\": \"1730000000000-groc001\",\n      \"name\": \"Grocery Club\",\n      \"storeName\": \"Grocery\",\n      \"barcodeData\": \"4006381333931\",\n      \"barcodeFormat\": \"EAN_13\",\n      \"color\": \"#2E7D32\",\n      \"tags\": [\n        \"food\",\n        \"weekly\"\n      ],\n      \"createdAt\": 1730000000000,\n      \"updatedAt\": 1730000100000,\n      \"lastUsedAt\": 1730000200000\n    },\n    {\n      \"id\": \"1730000000001-book002\",\n      \"name\": \"Librairie Étoile ✨\",\n      \"barcodeData\": \"LIB-2024-ÉTOILE\",\n      \"barcodeFormat\": \"QR_CODE\",\n      \"color\": \"#6366F1\",\n      \"notes\": \"Carte fidélité: 10 % après 5 achats\",\n      \"createdAt\": 1730000000001,\n      \"updatedAt\": 1730000000001\n    },\n    {\n      \"id\": \"1730000000002-fuel003\",\n      \"name\": \"Fuel Rewards\",\n      \"barcodeData\": \"FUEL123456\",\n      \"barcodeFormat\": \"CODE_128\",\n      \"color\": \"#FF5733\",\n      \"createdAt\": 1730000000002,\n      \"updatedAt\": 1730000000002\n    }\n  ]\n}"
+}

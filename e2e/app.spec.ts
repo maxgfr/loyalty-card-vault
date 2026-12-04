@@ -132,6 +132,38 @@ test.describe('Loyalty Card Vault E2E Tests', () => {
     await expect(page.locator('.share-url-modal-qr-canvas')).toBeVisible()
   })
 
+  test('9b. Open a share link with its password typed with or without hyphens', async ({ page }) => {
+    await addCard(page, 'Shared Link Test', '555555555555')
+    await page.click('.card-item-wrapper')
+    await page.click('button:has-text("Share Card")')
+
+    // 16 characters of the unambiguous alphabet, shown in groups of 4 (80 bits)
+    const password = (await page.locator('.share-url-modal-password-text').textContent())!.trim()
+    expect(password).toMatch(/^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/)
+    const url = await page.locator('.share-url-modal-url-input').inputValue()
+    const fragment = url.split('#')[1]
+    expect(fragment).toMatch(/^share\//)
+    await page.click('button:has-text("Done")')
+
+    const openLink = async (typed: string) => {
+      // In-app navigation: the vault stays unlocked
+      await page.evaluate(() => { location.hash = '/' })
+      await page.evaluate((f) => { location.hash = f }, fragment)
+      const input = page.locator('.share-page-decrypt input')
+      await input.fill(typed)
+      await page.click('button:has-text("Decrypt Cards")')
+    }
+
+    await openLink('ABCD-EFGH-JKMN-PQRS')
+    await expect(page.getByText('Invalid password or corrupted data')).toBeVisible({ timeout: 15000 })
+
+    for (const typed of [password, password.replace(/-/g, '').toLowerCase(), password.replace(/-/g, ' ')]) {
+      await openLink(typed)
+      await expect(page.getByText('1 Card Shared')).toBeVisible({ timeout: 15000 })
+      await expect(page.locator('.share-page-card-name')).toHaveText('Shared Link Test')
+    }
+  })
+
   test('10. Share all cards from settings', async ({ page }) => {
     await addCard(page, 'Card 1', '111111111111')
     await addCard(page, 'Card 2', '222222222222')

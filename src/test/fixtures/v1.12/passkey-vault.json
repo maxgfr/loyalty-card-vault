@@ -1,0 +1,82 @@
+{
+  "_source": "Written by loyalty-card-vault 1.12 (src/test/legacy-1.12, frozen from 2441191) through src/test/legacy-1.12/generate-fixtures.test.ts. Do not edit.",
+  "prf": "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw=",
+  "cards": [
+    {
+      "id": "1730000000000-groc001",
+      "name": "Grocery Club",
+      "storeName": "Grocery",
+      "barcodeData": "4006381333931",
+      "barcodeFormat": "EAN_13",
+      "color": "#2E7D32",
+      "tags": [
+        "food",
+        "weekly"
+      ],
+      "createdAt": 1730000000000,
+      "updatedAt": 1730000100000,
+      "lastUsedAt": 1730000200000
+    },
+    {
+      "id": "1730000000001-book002",
+      "name": "Librairie Étoile ✨",
+      "barcodeData": "LIB-2024-ÉTOILE",
+      "barcodeFormat": "QR_CODE",
+      "color": "#6366F1",
+      "notes": "Carte fidélité: 10 % après 5 achats",
+      "createdAt": 1730000000001,
+      "updatedAt": 1730000000001
+    },
+    {
+      "id": "1730000000002-fuel003",
+      "name": "Fuel Rewards",
+      "barcodeData": "FUEL123456",
+      "barcodeFormat": "CODE_128",
+      "color": "#FF5733",
+      "createdAt": 1730000000002,
+      "updatedAt": 1730000000002
+    }
+  ],
+  "db": {
+    "cards": {
+      "1730000000000-groc001": {
+        "v": 1,
+        "iv": "kGxjESPi2rC/WEHs",
+        "data": "zx9G1QMChZKvqqgtZcKOZEESEU7bVbzfGFgnrzctZAihuOS9bDR9vcbhENuBkjLoWX6a2tIOayY/lCcAgAE3W0iEOT8ZfGvV8wHA3MC7xVM/WXHmfYBOiCM8AyqffZJiqqBbJ2sumCi7FLQX2weLFX2UhXtDxZLtiQsrHPB5LyX3+dxuqT4FxeuouVY3Km+GqPpy3tUg4lA4M40RuWxx/g4xulxxlCLzVOavZfB839Y/rEpsXuBP/zor8wPh7oE3B8LKie+ISMEr0feh8E8koaTrkQovVFmy2JLym/V9P53yzE5huMb69Q/lLP7vQlhqDtNEuwC3ndHMeR/gInKWbs/z6I8B+ccWZRk0"
+      },
+      "1730000000001-book002": {
+        "v": 1,
+        "iv": "obkhz0EsRUFHB5NP",
+        "data": "OGNzIavWXDwBfXj6Y6hoisGfWGQhP/I2NhUB+q6BP+WEihxgPFg/o0T1kcNk2wGO6z/S+rJx9u5fe6M13FNrfv+9GzR2tMPBZiPb57aSgkaPGGeCqH2ALvmAslBHJVcqahR/ap9FL6ye0GQ6EyTRIy1GChCVAzDIn5Mw7Gqd/ODP1Pu3vKBM1tCUvpV7FRAIdDrwRh5bDpd1nuwAaf8RPYGqPUDZxPFEC7+kLvEHdWC3bXzr+wpWVkJNG8SAyiZdMJGPaxo8bOuZITmuaQM2Ofex8ObOmoxN1Czn2qbFjguIchNJ08c2W333kHmD88TfQ3re1A9TtqcHIJNf8MJg"
+      },
+      "1730000000002-fuel003": {
+        "v": 1,
+        "iv": "R1YObPeiHOOMDKZn",
+        "data": "DmpI7WTnA1rUChc+CULbbkl4oUB2FKpCMpgxl17ue7EksVgqpU8QZLmSb6CBnjtp6xcmnd75UFLrS3gerlEXhsE93dlcC5E2ZNSA6ejaRToSN0IIIuJ1kgwQQgqfP1btJmBeJCYc/ZzForjsUR8gOzNR5eBDauauNEIuDuH3TeM1yRwFx4wMLtL5qdVeLZS4LUrrDX0oWgArU8WomGyugmd1QoXi2299g+Hnz6RMLzMdvxuF+rNstekwJCkkg8Rw"
+      }
+    },
+    "settings": {
+      "defaultBarcodeFormat": "QR_CODE",
+      "lastOpenCardId": "1730000000001-book002",
+      "passkey": {
+        "version": 1,
+        "credentialId": "bGVnYWN5LXBhc3NrZXk=",
+        "prfSalt": "FZW/9gsh39QGGWOeykmXiTTT/oCntEtN2zKRIZ0nPwk=",
+        "wrapped": {
+          "iv": "sXUOEi29mICl/3YC",
+          "data": "pfYRTx2XALxzf2cnH5WnR6cz44X6Hu2LxBVFBXqyDHBInhAYUMMCCruqc7Els4EUYGgsoGRkh597XziE"
+        }
+      },
+      "theme": "dark",
+      "useEncryption": true,
+      "vault": {
+        "version": 1,
+        "kdf": "none",
+        "check": {
+          "iv": "uOGpiHzbgHXV5nuC",
+          "data": "0nt0VtwpkVlyrXChDmn6XxqgB7Dui0TgqLgWOyBAioWwrw=="
+        }
+      }
+    }
+  }
+}
