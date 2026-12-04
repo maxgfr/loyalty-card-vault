@@ -49,6 +49,22 @@ export class DecryptionError extends Error {
   }
 }
 
+/**
+ * A key that was cleared (all zeros) was about to be used: a bug, never a wrong key. Nothing is
+ * sealed or wrapped under it, and nothing is decided on it (it is not a DecryptionError).
+ */
+export class KeyClearedError extends Error {
+  constructor() {
+    super('A cleared key was about to be used')
+    this.name = 'KeyClearedError'
+  }
+}
+
+/** @throws KeyClearedError when `key` holds only zeros (cleared by `wipe`) */
+function assertNotCleared(key: Uint8Array): void {
+  if (key.every(byte => byte === 0)) throw new KeyClearedError()
+}
+
 /** Overwrites key material held in `buffers` with zeros, once it is no longer needed. */
 export function wipe(...buffers: Array<Uint8Array | ArrayBuffer | null | undefined>): void {
   for (const buffer of buffers) {
@@ -152,6 +168,8 @@ export interface SealedData {
 /** Seals `text` under `key`. `context` (a `label(...)`) is authenticated, not encrypted. */
 export async function seal(key: Key, text: string, context: string): Promise<SealedData> {
   const { encrypt: aeadEncrypt } = await pqbox()
+  // Checked once nothing is awaited any more: what is sealed is what was checked
+  assertNotCleared(key)
   return { data: bytesToBase64(aeadEncrypt(key, utf8.encode(text), { aad: utf8.encode(context) })) }
 }
 
@@ -162,6 +180,7 @@ export async function seal(key: Key, text: string, context: string): Promise<Sea
  */
 export async function unseal(key: Key, sealed: SealedData, context: string): Promise<string> {
   const { decrypt: aeadDecrypt } = await pqbox()
+  assertNotCleared(key)
   try {
     const plain = aeadDecrypt(key, base64ToBytes(sealed.data), { aad: utf8.encode(context) })
     return new TextDecoder('utf-8', { fatal: true }).decode(plain)
@@ -171,7 +190,9 @@ export async function unseal(key: Key, sealed: SealedData, context: string): Pro
 }
 
 /** Seals `key` under `wrappingKey` (a password's key, a passkey's key). */
-export function wrapKey(wrappingKey: Key, key: Key, context: string): Promise<SealedData> {
+export async function wrapKey(wrappingKey: Key, key: Key, context: string): Promise<SealedData> {
+  // `key` is read here, before anything is awaited; `wrappingKey` is checked by `seal`
+  assertNotCleared(key)
   return seal(wrappingKey, bytesToBase64(key), context)
 }
 

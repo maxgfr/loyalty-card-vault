@@ -9,6 +9,7 @@ import {
   encrypt,
   generateId,
   isKey,
+  KeyClearedError,
   keyFromPrf,
   label,
   newSalt,
@@ -92,6 +93,25 @@ describe('crypto utilities', () => {
         await expect(unseal(key, { data: flipBit(sealed.data, index) }, 'card:1')).rejects.toThrow('Decryption failed')
       }
       await expect(unseal(key, { data: sealed.data.slice(0, 20) }, 'card:1')).rejects.toThrow('Decryption failed')
+    })
+
+    it('never seals, wraps or opens anything with a cleared key', async () => {
+      const key = await randomKey()
+      const sealed = await seal(key, 'secret', 'card:1')
+      const wrapped = await wrapKey(key, await randomKey(), 'wrap')
+      const cleared = new Uint8Array(32)
+      await expect(seal(cleared, 'secret', 'card:1')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(unseal(cleared, sealed, 'card:1')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(wrapKey(cleared, key, 'wrap')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(wrapKey(key, cleared, 'wrap')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(unwrapKey(cleared, wrapped, 'wrap')).rejects.toBeInstanceOf(KeyClearedError)
+    })
+
+    it('checks the key once it is about to be used: one wiped while pqbox loads is refused', async () => {
+      const key = await randomKey()
+      const pending = seal(key, 'secret', 'card:1')
+      wipe(key)
+      await expect(pending).rejects.toBeInstanceOf(KeyClearedError)
     })
   })
 
