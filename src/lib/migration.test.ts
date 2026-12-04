@@ -215,7 +215,12 @@ describe('a 1.12 password vault', () => {
     const stranger = fixture<VaultFixture>('v1.12/passkey-vault.json')
     const foreign = Object.values(stranger.db.cards)[0]
     const early = { iv: 'aXZpdml2aXZpdml2', data: 'ZGF0YQ==', salt: 'c2FsdHNhbHRzYWx0c2FsdA==' }
-    await seed({ ...vault.db, cards: { ...vault.db.cards, foreign, early } })
+    // A record this vault's key opens, but that is no card (no id to seal it under)
+    const crypto112 = await import('../test/legacy-1.12/crypto')
+    const meta = vault.db.settings.vault as { salt: string; iterations: number }
+    const key112 = await crypto112.deriveVaultKey(vault.password!, meta.salt, meta.iterations)
+    const noId = { v: 1, ...(await crypto112.seal(key112, JSON.stringify({ name: 'No id' }), 'card:noid')) }
+    await seed({ ...vault.db, cards: { ...vault.db.cards, foreign, early, noid: noId } })
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
     await storage.unlockVault(vault.password!)
@@ -223,6 +228,7 @@ describe('a 1.12 password vault', () => {
     const dump = await rawDump()
     expect(dump.cards.foreign).toEqual(foreign)
     expect(dump.cards.early).toEqual(early)
+    expect(dump.cards.noid).toEqual(noId)
   })
 
   it('setting up is never offered over it: it is a vault, not "none"', async () => {
