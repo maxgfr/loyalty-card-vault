@@ -234,8 +234,8 @@ export function SetupPage({ plainCardCount, onComplete }: SetupPageProps) {
               <div className="setup-info">
                 <h2 className="setup-info-title">🔒 Secure Encryption</h2>
                 <p className="setup-info-description">
-                  Your loyalty cards are encrypted on this device with AES-256. Unlock them with Touch ID,
-                  Face ID or your fingerprint: no password to remember.
+                  Your loyalty cards are encrypted on this device with XChaCha20-Poly1305 (256-bit key).
+                  Unlock them with Touch ID, Face ID or your fingerprint: no password to remember.
                 </p>
                 {migrationNote}
                 <p className="setup-info-note">
@@ -292,8 +292,8 @@ export function SetupPage({ plainCardCount, onComplete }: SetupPageProps) {
             <div className="setup-info">
               <h2 className="setup-info-title">🔒 Secure Encryption</h2>
               <p className="setup-info-description">
-                Your loyalty cards are encrypted on this device with AES-256, under a key derived from
-                your password. Nobody can read them without it.
+                Your loyalty cards are encrypted on this device with XChaCha20-Poly1305, under a key derived
+                from your password with Argon2id. Nobody can read them without it.
               </p>
               {plainCardCount > 0 && (
                 <p className="setup-info-description" data-testid="setup-migration">

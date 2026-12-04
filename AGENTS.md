@@ -6,7 +6,7 @@ This file provides guidance to AI coding agents when working with code in this r
 
 Loyalty Card Vault - A Progressive Web App (PWA) for managing loyalty cards with barcode scanning and encrypted URL sharing. Built with React 19, TypeScript, Vite (Rolldown), and IndexedDB.
 
-**Tech Stack**: React 19, TypeScript, Vite (Rolldown), IndexedDB (idb), ZXing (barcode), bwip-js (barcode rendering), Zod (validation), Vitest (testing)
+**Tech Stack**: React 19, TypeScript, Vite (Rolldown), IndexedDB (idb), pqbox (all cryptography, WebAssembly), ZXing (barcode), bwip-js (barcode rendering), Zod (validation), Vitest (testing)
 
 ## Development Commands
 
@@ -24,7 +24,7 @@ pnpm lint             # Lint code with ESLint
 
 ## Test Coverage
 
-Current test coverage: **163 unit tests passing**, plus Playwright end-to-end tests (`e2e/`)
+Unit tests (Vitest), plus Playwright end-to-end tests (`e2e/`)
 - Unit tests for hooks (useCards)
 - Component tests (CardList)
 - Library tests (crypto, validation, backup, share-url, storage with `fake-indexeddb`: vault, migration, backups)
@@ -56,26 +56,28 @@ Feature-based structure under `src/components/`:
 
 ### Storage Layer (`src/lib/storage.ts`)
 - IndexedDB via `idb` library for persistent storage
-- **Mandatory** AES-256-GCM encryption: `createVault(password)` / `unlockVault(password)` derive the vault key (PBKDF2-SHA256, 600,000 rounds, salt in the `vault` settings record) and keep it in a module variable; `lockVault()` forgets it (and the `deviceKey` below). Card reads and writes throw `VaultLockedError` while locked
-- Biometric unlock (`src/lib/passkey.ts`, WebAuthn PRF, the only module touching `navigator.credentials`): `enablePasskeyUnlock(password)` seals the vault key's raw bytes under HKDF(PRF output) in the `passkey` settings record; `unlockWithPasskey()` opens it; `disablePasskeyUnlock()`, `hasPasskeyUnlock()`. Unit tests mock `./passkey`; e2e tests use a CDP virtual authenticator with `hasPrf`
-- No password: `createVaultWithPasskey()` makes a random key sealed under a new passkey only (`VaultMeta` with `kdf: 'none'`; `hasPassword()` false, `vaultKdf()` null, so `exportBackup(password)` needs a backup password). `setVaultPassword(newPassword, currentPassword?)` sets or changes the password: every card is re-sealed under the new key with the passkey record and the device key, through `writeAll` (one transaction); it confirms with the passkey when there is one (the session keeps the PRF key after a passkey unlock, so no second prompt), else with the current password. It also resets a forgotten password from the unlock screen
-- No lock: `createVaultWithoutLock()` makes a random key kept under `deviceKey` from the start. The last way in (password, passkey or device key) is never removed: `lockVault()` keeps a device key that is the only one, `setRememberDevice(false)` and `disablePasskeyUnlock()` refuse to remove it. `enablePasskeyUnlock()` without a password gives such a vault a new random key (cards re-sealed through `writeAll`)
-- "Don't ask on this device": `setRememberDevice(true)` stores the non-extractable `CryptoKey` under `deviceKey`; `getVaultState()` then opens the vault with it
-- Each card is stored sealed (`{ v: 1, iv, data }`), its id as additional authenticated data
+- **Mandatory** XChaCha20-Poly1305 encryption (pqbox) under the vault's **data key** (random, 256 bits), kept in a module variable while unlocked and stored only wrapped, once per way in: `createVault(password)` / `unlockVault(password)` derive the password's key (Argon2id, 64 MiB, 3 passes, 1 lane, in a Web Worker; the salt in the `vault` settings record, the costs constants of the format version in `crypto-format.ts`, never stored), which opens the data key wrapped in the record (`wrapped`, label `vault-key`); `lockVault()` forgets it (and the device key below). Card reads and writes throw `VaultLockedError` while locked. A 1.13 record has no `wrapped`: the password's key is the data key
+- Biometric unlock (`src/lib/passkey.ts`, WebAuthn PRF, the only module touching `navigator.credentials`): `enablePasskeyUnlock(password)` seals the data key under HKDF(PRF output) in the `passkey` settings record; `unlockWithPasskey()` opens it; `disablePasskeyUnlock()`, `hasPasskeyUnlock()`. Unit tests mock `./passkey`; e2e tests use a CDP virtual authenticator with `hasPrf`
+- No password: `createVaultWithPasskey()` makes a random key sealed under a new passkey only (`VaultMeta` with `kdf: 'none'`; `hasPassword()` false, `vaultKdf()` null, so `exportBackup(password)` needs a backup password). `setVaultPassword(newPassword, currentPassword?)` sets or changes the password: the vault gets a new data key and every card is re-sealed under it with the passkey record and the device key, through `writeAll` (one transaction); it confirms with the passkey when there is one (the session keeps the PRF key after a passkey unlock, so no second prompt), else with the current password. It also resets a forgotten password from the unlock screen
+- No lock: `createVaultWithoutLock()` makes a random data key kept under `vaultDeviceKey` from the start. The last way in (password, passkey or device key) is never removed: `lockVault()` keeps a device key that is the only one, `setRememberDevice(false)` and `disablePasskeyUnlock()` refuse to remove it. `enablePasskeyUnlock()` without a password seals the same data key under the passkey
+- "Don't ask on this device": `setRememberDevice(true)` stores the data key's bytes under `vaultDeviceKey` (not `deviceKey`, which 1.12 deletes when it cannot use it: a rollback must not lose a vault's only way in); `getVaultState()` then opens the vault with it
+- Each card is stored sealed (`{ v: 2, data }`, `data` a pqbox ciphertext object in base64), with the label `loyalty-card-vault/v2/card:<id>` as additional authenticated data (`LABELS` in `crypto-format.ts` lists every label: `<app>/v<format>/<purpose>`)
+- **Migration from 1.12** (format version 1: PBKDF2-SHA256, AES-GCM, read by `legacy-crypto.ts`, the only WebCrypto module, kept indefinitely): `getVaultState()` (1.12 device key, a non-extractable `CryptoKey`), `unlockVault()` and `unlockWithPasskey()` open a 1.12 vault and call `migrateLegacyVault()`, which re-seals every card it can decrypt under a new data key and writes the cards, the vault record, the passkey record and the device key in one `writeAll` transaction, guarded by the 1.12 vault record (another tab changing it aborts). Failure: nothing changes. A way in not used yet keeps working through the `bridge` (the data key sealed under the 1.12 key): a password vault opened first by the passkey or the device key has `kdf: 'pbkdf2-sha256'` until the password is typed (then Argon2id), and a 1.12 passkey record works until it is used (then re-sealed). `pruneBridge()` drops the bridge once no 1.12 way in is left. Fixtures written by the 1.12 code (`src/test/fixtures/v1.12`, generator and frozen 1.12 modules in `src/test/legacy-1.12`) and by 1.13 (`src/test/fixtures/v1.13`) are tested in `src/lib/migration.test.ts`; `e2e/upgrade.spec.ts` builds 1.12 and upgrades a real browser profile through the service worker
+- **Never delete what cannot be read**: setting up a vault (refused while any `vault` record exists, whatever its format: such a vault is never "none") and every migration leave undecryptable records as they are. "Erase" (`clearAllData()`) is the only wipe
 - `createVault` encrypts plain cards left by earlier versions in the same transaction that records the vault (all or nothing)
 - Theme settings (light/dark/auto)
 - `saveLastOpenCard(id | null)` / `getLastOpenCard()`: the card open when the app was closed (`lastOpenCardId` settings key, id only, not encrypted). `App` reopens it after the first unlock when the app was launched on the list, and clears it whenever the list is shown
-- `clearAllData()` for complete reset (also locks)
+- `clearAllData()` for complete reset (also locks): the only operation that deletes what it cannot read
 - Settings stored separately from card data
 
 ### Encrypted URL Sharing (`src/lib/share-url.ts`)
-**Flow**: Create share URL → Generate 6-char password → Encrypt cards → Encode as base64 → URL format `#/share/{encoded}`
+**Flow**: Create share URL → Generate 16-char password (80 bits) → Encrypt cards → Encode as base64 → URL format `#/share/{encoded}`
 
 Key functions:
-- `createShareURL(cards)` - Returns `{ url, password }`
-- `decodeShareURL(encoded, password)` - Returns decrypted cards
-- Uses `crypto.ts` for AES-256-GCM encryption
-- Password contains only unambiguous characters (no 0/O, 1/I)
+- `createShareURL(cards)` - Returns `{ url, password }`, the password formatted for display in groups of 4 (`ABCD-EFGH-JKMN-PQRS`, `formatSharePassword`)
+- `decodeShareURL(encoded, password)` - Returns decrypted cards; the password goes through `normalizeSharePassword` (uppercase, no hyphens or spaces) before the key is derived, which leaves the 6-character passwords of earlier links unchanged
+- Uses `crypto.ts`: XChaCha20-Poly1305 under Argon2id(password) with the label `loyalty-card-vault/v2/share`; links of 1.12 and earlier (PBKDF2, AES-GCM, 6-character password) still open through `legacy-crypto.ts`; a payload of another version is refused before any work
+- Password contains only unambiguous characters (no 0/O, 1/I): 32 symbols, 5 bits each, mapped from random bytes without bias
 
 ### Validation (`src/lib/validation.ts`)
 - Zod schemas for runtime type checking
@@ -109,9 +111,9 @@ Key functions:
 ### Encryption Flow
 1. Encryption is **mandatory**: setup creates the vault with a passkey (no password) when the device has a platform authenticator, with a password, or with no lock (the key kept on the device). A forgotten password is reset with the passkey when there is one; otherwise it cannot be recovered
 2. Neither the password nor the derived key is persisted; the key lives in memory while unlocked
-3. Each card is sealed with AES-256-GCM under the vault key before IndexedDB storage
+3. Each card is sealed with XChaCha20-Poly1305 (pqbox) under the vault key before IndexedDB storage
 4. Every launch shows the unlock screen (it prompts for the passkey by itself when one is set up, except right after "Lock Now"), unless "Don't ask on this device" is on; "Lock Now" in Settings forgets the key and turns that off
-5. Backups are always exported encrypted (`BackupData` with an `EncryptedPayload` that the master password opens; see README). Import detects the format from the file: plain (earlier versions) or encrypted (asks for the password when it is not this vault's)
+5. Backups are always exported encrypted (`BackupData` with an `EncryptedPayload` that the master password opens; see README). Import detects the format from the file: plain (earlier versions), encrypted by 1.12 (PBKDF2, AES-GCM, rounds bounded) or encrypted (asks for the password when it is not this vault's)
 
 ### Theme System
 - Settings stored in IndexedDB (`theme` key, not encrypted: preferences only)
@@ -124,7 +126,7 @@ Key functions:
 https://example.com/app#share/{base64-encoded-encrypted-data}
 ```
 - URL contains encrypted card data (base64 encoded)
-- Password (6 chars) shared separately via secure channel
+- Password (16 chars, 80 bits, shown as `ABCD-EFGH-JKMN-PQRS`) shared separately via secure channel
 - Recipient opens URL → enters password → cards imported
 
 ### Data Reset
@@ -144,7 +146,7 @@ Core types in `src/types/index.ts`:
 - `LoyaltyCard` - Main card entity
 - `Route` - Hash-based route types (includes `share` route)
 - `ScanResult` - Barcode scan result
-- `EncryptedPayload` - AES-256-GCM encrypted data structure
+- `EncryptedPayload` - data encrypted under a password (`{ v: 2, salt, data, key? }`; the Argon2id costs are those of format version 2; `key` is the vault's data key wrapped under the master password's key, in backups of a password vault)
 - Barcode format types
 
 ## Development Workflow Notes

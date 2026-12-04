@@ -9,6 +9,10 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
   },
+  // The Argon2id worker (src/lib/kdf.worker.ts) is an ES module, like the page.
+  worker: {
+    format: 'es',
+  },
   plugins: [
     react({
       babel: {
@@ -86,6 +90,8 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    // The vault, backup and share tests derive real Argon2id keys (64 MiB, 3 passes): about a second each.
+    testTimeout: 60_000,
     exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**'],
   },
 })

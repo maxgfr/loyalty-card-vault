@@ -7,6 +7,7 @@ import { EditCardPage } from './components/cards/EditCardPage'
 import { BarcodeScanner } from './components/scanner/BarcodeScanner'
 import { SettingsPage } from './components/settings/SettingsPage'
 import { ToastContainer } from './components/ui/Toast'
+import { Button } from './components/ui/Button'
 import { useHashRouter } from './hooks/useHashRouter'
 import { useCards } from './hooks/useCards'
 import { SharePage } from './components/share/SharePage'
@@ -52,6 +53,7 @@ function App() {
   const [launchedOnHome] = useState(() => route.page === 'home')
   const [lastCardRestored, setLastCardRestored] = useState(false)
   const [isReady, setIsReady] = useState(false)
+  const [startError, setStartError] = useState(false)
   const [toasts, setToasts] = useState<Array<{ id: string; message: string; type?: 'success' | 'error' }>>([])
 
   const initializeApp = useCallback(async () => {
@@ -71,6 +73,11 @@ function App() {
         const state = await getVaultState()
         if (state === 'none') setPlainCardCount(await countPlainCards())
         setVault(state)
+      } catch (err) {
+        // Opening the vault with the key kept on this device failed (e.g. moving it from an earlier
+        // version): nothing was changed, and the next launch tries again.
+        console.error('Failed to open the vault:', err)
+        setStartError(true)
       } finally {
         setIsReady(true)
       }
@@ -173,6 +180,15 @@ function App() {
     setVault('locked')
     navigate({ page: 'home' })
   }, [navigate])
+
+  if (startError) {
+    return (
+      <div className="page-error" role="alert">
+        <p>Your cards could not be opened on this launch. Nothing was changed: they are still on this device.</p>
+        <Button onClick={() => location.reload()}>Try again</Button>
+      </div>
+    )
+  }
 
   if (!isReady || vault === null) {
     return (

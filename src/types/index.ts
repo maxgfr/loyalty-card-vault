@@ -34,13 +34,17 @@ export interface LoyaltyCard {
 }
 
 /**
- * Encrypted payload structure for secure storage
+ * Data encrypted under a password (backups, share links), format version 2: `data` is pqbox's
+ * XChaCha20-Poly1305 ciphertext object in base64. Without `key`, it is sealed under the key
+ * Argon2id derives from the password and `salt` (base64) with the costs of the format version.
+ * With `key` (a backup of a password vault), that derived key opens `key`, the vault's data key
+ * (as the vault record wraps it), which `data` is sealed under.
  */
 export interface EncryptedPayload {
-  iv: string // Base64 encoded initialization vector
-  data: string // Base64 encoded encrypted data
-  salt: string // Base64 encoded salt for key derivation
-  iterations?: number // PBKDF2-SHA256 rounds (absent: 100,000, the count before this field existed)
+  v: 2
+  salt: string
+  data: string
+  key?: string
 }
 
 /**

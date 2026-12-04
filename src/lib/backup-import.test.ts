@@ -63,8 +63,51 @@ describe('backups', () => {
     const text = await readText(await backup.exportBackup())
     const data = JSON.parse(text)
     expect(data.encrypted).toBe(true)
-    expect(data.cards.iterations).toBe(600000)
+    expect(data.version).toBe(2)
+    // Format version 2: a salt, the vault's data key wrapped under the password's key, and the
+    // ciphertext; no key derivation cost
+    expect(Object.keys(data.cards).sort()).toEqual(['data', 'key', 'salt', 'v'])
+    expect(data.cards.v).toBe(2)
     expect(text).not.toContain('4006381333931')
+  })
+
+  it('refuses a tampered backup, even with the right password', async () => {
+    await storage.createVault('Secret123')
+    await storage.saveCard(card('a', '111'))
+    const data = JSON.parse(await readText(await backup.exportBackup()))
+    const bytes = Uint8Array.from(atob(data.cards.data), c => c.charCodeAt(0))
+    bytes[bytes.length - 1] ^= 1
+    data.cards.data = btoa(String.fromCharCode(...bytes))
+
+    await storage.clearAllData()
+    await storage.createVault('Secret123')
+    const result = await backup.importBackup(fileOf(JSON.stringify(data)), 'Secret123')
+    expect(result).toMatchObject({ success: false })
+    expect(await storage.getAllCards()).toEqual([])
+  })
+
+  it('refuses unknown versions and stored costs before deriving anything', async () => {
+    await storage.createVault('Secret123')
+    const data = JSON.parse(await readText(await backup.exportBackup()))
+    const crafted = [
+      { ...data, version: 3 },
+      { ...data, cards: { ...data.cards, v: 3 } },
+      { ...data, cards: { ...data.cards, mCost: 4 * 1024 * 1024 } },
+      // 1.12 payloads with a field it never wrote, or more rounds than it ever wrote
+      { version: 1, exportedAt: 1, encrypted: true, cards: { iv: 'aXY=', data: 'ZGF0YQ==', salt: 'c2FsdA==', iterations: 10 ** 9 } },
+      {
+        version: 1,
+        exportedAt: 1,
+        encrypted: true,
+        cards: { v: 1, kdf: 'PBKDF2-SHA256', iterations: 600000, salt: 'c2FsdA==', iv: 'aXY=', data: 'ZGF0YQ==' },
+      },
+    ]
+    for (const file of crafted) {
+      const start = Date.now()
+      expect(await backup.importBackup(fileOf(JSON.stringify(file)), 'Secret123')).toMatchObject({ success: false })
+      expect(Date.now() - start).toBeLessThan(200)
+    }
+    expect(await storage.getAllCards()).toEqual([])
   })
 
   it('opens its own backups with the unlocked vault, and others with their password', async () => {

@@ -88,7 +88,8 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
             <div className="share-page-decrypt">
               <h2 className="share-page-title">🔐 Enter Password</h2>
               <p className="share-page-description">
-                Enter the password that was shared with you to decrypt the cards.
+                Enter the password that was shared with you to decrypt the cards. Hyphens, spaces and
+                letter case don't matter.
               </p>
 
               <Input
@@ -99,7 +100,10 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
                 onKeyDown={(e) => e.key === 'Enter' && handleDecrypt()}
                 fullWidth
                 autoFocus
-                placeholder="Enter 6-character password"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                placeholder="XXXX-XXXX-XXXX-XXXX"
               />
 
               {error && (
