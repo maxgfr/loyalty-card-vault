@@ -62,7 +62,7 @@ export function useCards(unlocked = true): UseCardsReturn {
 
       setCards(prev => [newCard, ...prev])
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Failed to add card')
+      throw new Error(err instanceof Error ? err.message : 'Failed to add card', { cause: err })
     }
   }, [])
 
@@ -83,7 +83,7 @@ export function useCards(unlocked = true): UseCardsReturn {
 
       setCards(prev => prev.map(c => c.id === id ? updatedCard : c))
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Failed to update card')
+      throw new Error(err instanceof Error ? err.message : 'Failed to update card', { cause: err })
     }
   }, [cards])
 
@@ -100,7 +100,7 @@ export function useCards(unlocked = true): UseCardsReturn {
       await saveCard(usedCard)
       setCards(prev => prev.map(c => c.id === id ? usedCard : c))
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Failed to record card usage')
+      throw new Error(err instanceof Error ? err.message : 'Failed to record card usage', { cause: err })
     }
   }, [cards])
 
@@ -109,7 +109,7 @@ export function useCards(unlocked = true): UseCardsReturn {
       await deleteCardFromStorage(id)
       setCards(prev => prev.filter(c => c.id !== id))
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Failed to delete card')
+      throw new Error(err instanceof Error ? err.message : 'Failed to delete card', { cause: err })
     }
   }, [])
 

@@ -168,8 +168,8 @@ The encrypted URL sharing works as follows:
 ## 🛠️ Development
 
 ### Build Configuration
-- **Vite with Rolldown**: Faster builds via Rolldown bundler
-- **React Compiler**: Automatic optimization with babel-plugin-react-compiler
+- **Vite 8**: Builds with the Rolldown bundler
+- **React Compiler**: Automatic optimization with babel-plugin-react-compiler (through @rolldown/plugin-babel)
 - **PWA Plugin**: Service worker generation with Workbox
 - **Base Path**: `/loyalty-card-vault/` for GitHub Pages deployment
 
