@@ -121,7 +121,7 @@ export async function exportCardAsImage(card: LoyaltyCard): Promise<void> {
       URL.revokeObjectURL(url)
     }, 'image/png')
   } catch (error) {
-    throw new Error(`Failed to export card: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    throw new Error(`Failed to export card: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error })
   }
 }
 

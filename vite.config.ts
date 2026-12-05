@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
-import react from '@vitejs/plugin-react'
+import react, { reactCompilerPreset } from '@vitejs/plugin-react'
+import babel from '@rolldown/plugin-babel'
 import { VitePWA } from 'vite-plugin-pwa'
 import type { Plugin } from 'vite'
 import packageJson from './package.json'
@@ -34,10 +35,10 @@ export default defineConfig({
   },
   plugins: [
     contentSecurityPolicy(),
-    react({
-      babel: {
-        plugins: [['babel-plugin-react-compiler']],
-      },
+    react(),
+    // React Compiler: @vitejs/plugin-react 6 no longer runs Babel itself
+    babel({
+      presets: [reactCompilerPreset()],
     }),
     VitePWA({
       registerType: 'autoUpdate',

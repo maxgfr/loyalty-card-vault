@@ -20,7 +20,7 @@ pnpm test:coverage    # Run tests with coverage report
 pnpm lint             # Lint code with ESLint
 ```
 
-**Package Manager**: pnpm (with Rolldown override configured in package.json)
+**Package Manager**: pnpm 10 (`pnpm.overrides` in package.json pins the stable semantic-release plugins)
 
 ## Test Coverage
 
@@ -109,10 +109,10 @@ Key functions:
 ## Important Implementation Notes
 
 ### Build Configuration
-- Uses **Rolldown** (via `rolldown-vite` override) for faster builds
+- Vite 8, which bundles with **Rolldown**
 - Vite PWA plugin with Workbox for service worker
 - Base path: `/loyalty-card-vault/` (GitHub Pages deployment)
-- React Compiler enabled via Babel plugin
+- React Compiler enabled via `babel-plugin-react-compiler`, run by `@rolldown/plugin-babel` (`reactCompilerPreset()`)
 
 ### Encryption Flow
 1. Encryption is **mandatory**: setup creates the vault with a passkey (no password) when the device has a platform authenticator, with a password, or with no lock (the key kept on the device). A forgotten password is reset with the passkey when there is one; otherwise it cannot be recovered

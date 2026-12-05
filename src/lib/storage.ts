@@ -1470,8 +1470,8 @@ async function prfKeyOpening(record: AnyPasskeyRecord, meta: VaultMeta, prfKey: 
       unwrapped = await unwrapKey(prfKey, record.wrapped, PASSKEY_CONTEXT)
       confirmed = await opensVault(unwrapped, meta)
     } catch (error) {
+      // confirmed is still false: it is only set once opensVault resolves
       if (!(error instanceof DecryptionError)) throw error
-      confirmed = false
     } finally {
       wipe(unwrapped)
     }
@@ -1721,7 +1721,7 @@ export async function getAllCards(): Promise<LoyaltyCard[]> {
 
     return sortByRecentUse(cards)
   } catch (error) {
-    throw new Error(`Failed to retrieve cards: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    throw new Error(`Failed to retrieve cards: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error })
   }
 }
 
