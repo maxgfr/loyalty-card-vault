@@ -93,11 +93,13 @@ Key functions:
 - ZXing browser library for camera-based scanning
 - Multiple format support
 - Auto-detection of store names from barcode data
+- `mapZXingFormat()` maps ZXing's `BarcodeFormat` (a numeric enum: pass `result.getBarcodeFormat()`, never its `toString()`) or a format name to the app's format; a format the app cannot render falls back to `QR_CODE`, logged
 
 ### Barcode Rendering (`src/components/cards/CardBarcode.tsx`)
 - bwip-js library for rendering barcodes on canvas
 - Supports all major barcode formats
 - Used in card detail view and export image
+- `src/lib/barcode-render.ts` (`BWIP_BCID`, `bwipBcid()`): the bwip-js symbology of each format, shared by both
 
 ### Testing Setup
 - Unit tests: Vitest with jsdom environment
