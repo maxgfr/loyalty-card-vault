@@ -1,3 +1,9 @@
+## [1.14.3](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.2...v1.14.3) (2026-12-05)
+
+### Bug Fixes
+
+* **scanner:** keep the format of a scanned barcode instead of saving a QR code ([#43](https://github.com/maxgfr/loyalty-card-vault/issues/43)) ([82f6563](https://github.com/maxgfr/loyalty-card-vault/commit/82f656330d80033e6ef4f3bd5125f025478a05a0)), closes [#42](https://github.com/maxgfr/loyalty-card-vault/issues/42)
+
 ## [1.14.2](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.1...v1.14.2) (2026-12-05)
 
 ### Bug Fixes
