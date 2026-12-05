@@ -1,3 +1,9 @@
+## [1.14.2](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.1...v1.14.2) (2026-12-05)
+
+### Bug Fixes
+
+* **deps:** bump the dependencies group across 1 directory with 3 updates ([#25](https://github.com/maxgfr/loyalty-card-vault/issues/25)) ([29552cd](https://github.com/maxgfr/loyalty-card-vault/commit/29552cd1850a470bc1682ad77b384c0337bfc73a))
+
 ## [1.14.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.0...v1.14.1) (2026-12-05)
 
 ### Bug Fixes
