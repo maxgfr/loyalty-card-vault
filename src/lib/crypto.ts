@@ -23,9 +23,58 @@ type Pqbox = typeof import('pqbox')
 
 let loading: Promise<Pqbox> | null = null
 
+/**
+ * pqbox, loaded once. A failed load (offline before the chunk was cached, a storage hiccup) is not
+ * kept: the next call tries again, and the failure is never taken for a wrong key.
+ */
 function pqbox(): Promise<Pqbox> {
-  loading ??= import('pqbox')
+  loading ??= import('pqbox').catch((error: unknown) => {
+    loading = null
+    throw error
+  })
   return loading
+}
+
+const DECRYPTION_FAILED = 'Decryption failed. Wrong password or corrupted data.'
+
+/**
+ * The data does not open under this key and label: another key, another label, tampered or
+ * malformed data. Only this error says "not this key": anything else (pqbox failing to load) is
+ * another error, on which nothing may be decided, let alone deleted.
+ */
+export class DecryptionError extends Error {
+  constructor() {
+    super(DECRYPTION_FAILED)
+    this.name = 'DecryptionError'
+  }
+}
+
+/**
+ * A key that was cleared (all zeros) was about to be used: a bug, never a wrong key. Nothing is
+ * sealed or wrapped under it, and nothing is decided on it (it is not a DecryptionError).
+ */
+export class KeyClearedError extends Error {
+  constructor() {
+    super('A cleared key was about to be used')
+    this.name = 'KeyClearedError'
+  }
+}
+
+/** @throws KeyClearedError when `key` holds only zeros (cleared by `wipe`) */
+function assertNotCleared(key: Uint8Array): void {
+  if (key.every(byte => byte === 0)) throw new KeyClearedError()
+}
+
+/** Overwrites key material held in `buffers` with zeros, once it is no longer needed. */
+export function wipe(...buffers: Array<Uint8Array | ArrayBuffer | null | undefined>): void {
+  for (const buffer of buffers) {
+    if (!buffer) continue
+    try {
+      ;(buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)).fill(0)
+    } catch {
+      // A detached buffer holds nothing any more
+    }
+  }
 }
 
 const KEY_LENGTH = 32
@@ -119,29 +168,44 @@ export interface SealedData {
 /** Seals `text` under `key`. `context` (a `label(...)`) is authenticated, not encrypted. */
 export async function seal(key: Key, text: string, context: string): Promise<SealedData> {
   const { encrypt: aeadEncrypt } = await pqbox()
+  // Checked once nothing is awaited any more: what is sealed is what was checked
+  assertNotCleared(key)
   return { data: bytesToBase64(aeadEncrypt(key, utf8.encode(text), { aad: utf8.encode(context) })) }
 }
 
-/** Opens what `seal` produced. @throws Error for another key, another context or tampered data */
+/**
+ * Opens what `seal` produced.
+ * @throws DecryptionError for another key, another context or tampered data; the loading error
+ * when pqbox cannot be loaded
+ */
 export async function unseal(key: Key, sealed: SealedData, context: string): Promise<string> {
   const { decrypt: aeadDecrypt } = await pqbox()
+  assertNotCleared(key)
   try {
     const plain = aeadDecrypt(key, base64ToBytes(sealed.data), { aad: utf8.encode(context) })
     return new TextDecoder('utf-8', { fatal: true }).decode(plain)
   } catch {
-    throw new Error('Decryption failed. Wrong password or corrupted data.')
+    throw new DecryptionError()
   }
 }
 
 /** Seals `key` under `wrappingKey` (a password's key, a passkey's key). */
-export function wrapKey(wrappingKey: Key, key: Key, context: string): Promise<SealedData> {
+export async function wrapKey(wrappingKey: Key, key: Key, context: string): Promise<SealedData> {
+  // `key` is read here, before anything is awaited; `wrappingKey` is checked by `seal`
+  assertNotCleared(key)
   return seal(wrappingKey, bytesToBase64(key), context)
 }
 
-/** Opens what `wrapKey` sealed. @throws Error for another key, another context, tampered data or no key */
+/**
+ * Opens what `wrapKey` sealed.
+ * @throws DecryptionError for another key, another context, tampered data or no key
+ */
 export async function unwrapKey(wrappingKey: Key, wrapped: SealedData, context: string): Promise<Key> {
   const key = base64ToBytes(await unseal(wrappingKey, wrapped, context))
-  if (!isKey(key)) throw new Error('Decryption failed. Wrong password or corrupted data.')
+  if (!isKey(key)) {
+    wipe(key)
+    throw new DecryptionError()
+  }
   return key
 }
 
@@ -149,7 +213,11 @@ export async function unwrapKey(wrappingKey: Key, wrapped: SealedData, context: 
 export async function encrypt(text: string, password: string, context: string): Promise<EncryptedPayload> {
   const salt = await newSalt()
   const key = await deriveKeyFromPassword(password, salt)
-  return { v: FORMAT_VERSION, salt, ...(await seal(key, text, context)) }
+  try {
+    return { v: FORMAT_VERSION, salt, ...(await seal(key, text, context)) }
+  } finally {
+    wipe(key)
+  }
 }
 
 /**
@@ -162,9 +230,13 @@ export async function decrypt(payload: EncryptedPayload, password: string, conte
   try {
     key = await deriveKeyFromPassword(password, payload.salt)
   } catch {
-    throw new Error('Decryption failed. Wrong password or corrupted data.')
+    throw new Error(DECRYPTION_FAILED)
   }
-  return unseal(key, payload, context)
+  try {
+    return await unseal(key, payload, context)
+  } finally {
+    wipe(key)
+  }
 }
 
 /**
@@ -189,5 +261,6 @@ export async function generatePassword(length: number = 8): Promise<string> {
   for (let i = 0; i < length; i++) {
     password += PASSWORD_CHARS[random[i] % PASSWORD_CHARS.length]
   }
+  wipe(random)
   return password
 }

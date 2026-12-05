@@ -1,3 +1,9 @@
+## [1.14.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.0...v1.14.1) (2026-12-05)
+
+### Bug Fixes
+
+* **vault:** never lose a key or seal under a replaced one; confirm erases; add a CSP ([#37](https://github.com/maxgfr/loyalty-card-vault/issues/37)) ([663f536](https://github.com/maxgfr/loyalty-card-vault/commit/663f536bc94741d69efb366c331aba0c9dd62831)), closes [#34](https://github.com/maxgfr/loyalty-card-vault/issues/34)
+
 ## [1.14.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.13.2...v1.14.0) (2026-12-04)
 
 ### Features

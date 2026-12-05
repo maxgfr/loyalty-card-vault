@@ -1,19 +1,24 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   ARGON2,
   base64ToBytes,
   bytesToBase64,
   decrypt,
+  DecryptionError,
   deriveKeyFromPassword,
   encrypt,
   generateId,
   isKey,
+  KeyClearedError,
   keyFromPrf,
   label,
   newSalt,
   randomKey,
   seal,
   unseal,
+  unwrapKey,
+  wipe,
+  wrapKey,
 } from './crypto'
 
 /** `sealed` with one bit flipped in its ciphertext object. */
@@ -89,6 +94,25 @@ describe('crypto utilities', () => {
       }
       await expect(unseal(key, { data: sealed.data.slice(0, 20) }, 'card:1')).rejects.toThrow('Decryption failed')
     })
+
+    it('never seals, wraps or opens anything with a cleared key', async () => {
+      const key = await randomKey()
+      const sealed = await seal(key, 'secret', 'card:1')
+      const wrapped = await wrapKey(key, await randomKey(), 'wrap')
+      const cleared = new Uint8Array(32)
+      await expect(seal(cleared, 'secret', 'card:1')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(unseal(cleared, sealed, 'card:1')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(wrapKey(cleared, key, 'wrap')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(wrapKey(key, cleared, 'wrap')).rejects.toBeInstanceOf(KeyClearedError)
+      await expect(unwrapKey(cleared, wrapped, 'wrap')).rejects.toBeInstanceOf(KeyClearedError)
+    })
+
+    it('checks the key once it is about to be used: one wiped while pqbox loads is refused', async () => {
+      const key = await randomKey()
+      const pending = seal(key, 'secret', 'card:1')
+      wipe(key)
+      await expect(pending).rejects.toBeInstanceOf(KeyClearedError)
+    })
   })
 
   describe('encrypt / decrypt with a password', () => {
@@ -125,6 +149,51 @@ describe('crypto utilities', () => {
       const sealed = await seal(key, 'vault key', 'ctx')
       expect(await unseal(await keyFromPrf(prf), sealed, 'ctx')).toBe('vault key')
       await expect(unseal(await keyFromPrf(new Uint8Array(32).fill(2).buffer), sealed, 'ctx')).rejects.toThrow()
+    })
+  })
+
+  describe('failures', () => {
+    it('a wrong key, label or tampered data is a DecryptionError', async () => {
+      const key = await randomKey()
+      const sealed = await seal(key, 'text', 'ctx')
+      await expect(unseal(await randomKey(), sealed, 'ctx')).rejects.toBeInstanceOf(DecryptionError)
+      await expect(unseal(key, sealed, 'other')).rejects.toBeInstanceOf(DecryptionError)
+      await expect(unseal(key, { data: flipBit(sealed.data, 40) }, 'ctx')).rejects.toBeInstanceOf(DecryptionError)
+      await expect(unseal(key, { data: '%%%' }, 'ctx')).rejects.toBeInstanceOf(DecryptionError)
+      const wrapped = await seal(key, 'not a key', 'ctx')
+      await expect(unwrapKey(key, wrapped, 'ctx')).rejects.toBeInstanceOf(DecryptionError)
+      expect(await unwrapKey(key, await wrapKey(key, key, 'ctx'), 'ctx')).toEqual(key)
+    })
+
+    it('pqbox failing to load is not a DecryptionError, and is not kept: the next call loads it', async () => {
+      vi.resetModules()
+      let attempts = 0
+      vi.doMock('pqbox', async importOriginal => {
+        attempts++
+        if (attempts === 1) throw new TypeError('Failed to fetch dynamically imported module')
+        return importOriginal()
+      })
+      try {
+        const fresh = await import('./crypto')
+        const error = await fresh.unseal(new Uint8Array(32), { data: 'AAAA' }, 'ctx').catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(Error)
+        expect(error).not.toBeInstanceOf(fresh.DecryptionError)
+        expect(fresh.isKey(await fresh.randomKey())).toBe(true)
+        expect(attempts).toBe(2)
+      } finally {
+        vi.doUnmock('pqbox')
+        vi.resetModules()
+      }
+    })
+  })
+
+  describe('wipe', () => {
+    it('clears bytes and buffers, and skips what is missing', () => {
+      const bytes = new Uint8Array([1, 2, 3])
+      const buffer = new Uint8Array([4, 5]).buffer
+      wipe(bytes, buffer, null, undefined)
+      expect(Array.from(bytes)).toEqual([0, 0, 0])
+      expect(Array.from(new Uint8Array(buffer))).toEqual([0, 0])
     })
   })
 })

@@ -1,13 +1,13 @@
 # Multi-stage build for Loyalty Card Vault PWA
 
 # Stage 1: Build the application
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 
 # Set working directory
 WORKDIR /app
 
-# Install pnpm
-RUN corepack enable && corepack prepare pnpm@10 --activate
+# Install pnpm (Node 25 and later no longer ship corepack)
+RUN npm install -g pnpm@10.34.9
 
 # Copy package files
 COPY package.json pnpm-lock.yaml ./
@@ -44,16 +44,21 @@ server {
         add_header Cache-Control "public, immutable";
     }
 
+    # Pages get the Content Security Policy of csp.ts (CONTENT_SECURITY_POLICY_HEADER): an
+    # add_header in a location replaces the server's, so it is repeated in each one serving HTML.
+
     # Cache HTML with revalidation
     location ~* \\.(?:html)$ {
         expires -1;
         add_header Cache-Control "public, must-revalidate, proxy-revalidate";
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     }
 
     # SPA fallback - serve index.html for all routes
     location / {
         try_files \$uri \$uri/ /index.html;
         add_header Cache-Control "no-cache, must-revalidate";
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     }
 
     # Service worker with no-cache

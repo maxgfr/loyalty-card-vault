@@ -1,7 +1,26 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import type { Plugin } from 'vite'
 import packageJson from './package.json'
+import { CONTENT_SECURITY_POLICY } from './csp'
+
+/** The Content Security Policy, in the built index.html only (see csp.ts), right after the charset. */
+function contentSecurityPolicy(): Plugin {
+  const charset = '<meta charset="UTF-8" />'
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        if (!html.includes(charset)) throw new Error('index.html: no charset meta to put the CSP after')
+        const policy = CONTENT_SECURITY_POLICY.replaceAll('"', '&quot;')
+        return html.replace(charset, `${charset}\n    <meta http-equiv="Content-Security-Policy" content="${policy}" />`)
+      },
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -14,6 +33,7 @@ export default defineConfig({
     format: 'es',
   },
   plugins: [
+    contentSecurityPolicy(),
     react({
       babel: {
         plugins: [['babel-plugin-react-compiler']],
@@ -65,7 +85,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // wasm: zip.js's module (encrypted Catima exports), served by the app under its CSP, offline too
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,wasm}'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
