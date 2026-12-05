@@ -242,7 +242,14 @@ function isZip(bytes: Uint8Array): boolean {
  * @throws CatimaPasswordError when the archive is encrypted and the password is missing or wrong
  */
 async function readCatimaZip(bytes: Uint8Array, password?: string): Promise<string> {
-  const { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } = await import('@zip.js/zip.js')
+  const { ZipReader, Uint8ArrayReader, Uint8ArrayWriter, configure } = await import('@zip.js/zip.js')
+  // zip.js's WebAssembly (AES, inflate) served by the app itself: the Content Security Policy lets
+  // fetch reach the app's origin only, not the data: URI zip.js would load it from otherwise. The
+  // unit tests (Node, no server) keep that data: URI.
+  if (import.meta.env.MODE !== 'test') {
+    const { default: wasmURI } = await import('@zip.js/zip.js/dist/zip-module.wasm?url')
+    configure({ wasmURI })
+  }
   const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false })
   try {
     const entries = await reader.getEntries()
@@ -318,8 +325,8 @@ export async function importCatima(file: Blob, password?: string): Promise<Catim
       cards.push({ ...card, id: generateId(), createdAt: now, updatedAt: now })
     }
 
-    const cardCount = await importCardsRaw(cards)
-    return { success: true, cardCount, skippedCount: parsed.length - cardCount }
+    const { imported } = await importCardsRaw(cards)
+    return { success: true, cardCount: imported, skippedCount: parsed.length - imported }
   } catch (error) {
     return {
       success: false,

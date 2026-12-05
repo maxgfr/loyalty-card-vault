@@ -37,9 +37,9 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 
 ### 💾 Backup & Restore
 - **Export Backup**: Download a JSON backup file encrypted with your master password
-- **Import Backup**: Restore a backup; one exported from another vault asks for the password it was exported with. Unencrypted backups from earlier versions still import
+- **Import Backup**: Restore a backup; one exported from another vault asks for the password it was exported with. Unencrypted backups from earlier versions still import. A card edited on this device since the backup was made is kept, not overwritten (the import says how many)
 - **Theme Switcher**: Light / Dark / Auto theme options
-- **Reset Data**: Complete data reset with confirmation
+- **Reset Data**: Complete data reset, only after typing `ERASE`, with a backup offered first. On the unlock screen (a forgotten password, a lost passkey), an encrypted copy of the vault is offered before erasing: "Restore an Encrypted Copy" at setup puts it back as it was, and it opens with its password or passkey
 
 ### 🖼️ Export
 - **Export as Image**: Save card as PNG image
@@ -112,6 +112,11 @@ The app can be installed on mobile devices and desktop:
 - **Shared origin**: the app is served from `maxgfr.github.io`, whose storage every site there can read. They see ciphertext only
 - **Biometric unlock (optional)**: a passkey on the device's platform authenticator (Touch ID, Face ID, Android fingerprint, Windows Hello), used for its WebAuthn PRF output only (nothing goes to a server). The data key is sealed (XChaCha20-Poly1305) under HKDF-SHA-256(PRF output) and stored in the `passkey` settings record with the credential id and PRF salt; only the authenticator, after verifying you, can give that output back. Turning it on asks for the password, to confirm it is you. Needs passkeys with PRF: Safari / iOS 18+, Chrome 132+, Firefox 135+. The password keeps working
 - **Don't ask on this device (optional)**: the data key itself is kept in the `vaultDeviceKey` settings record, and the app opens unlocked. Anyone who can use the device, and any script of the `maxgfr.github.io` origin, can then decrypt the cards. Lock Now turns it off
+- **Keys are never deleted on a failure**: a key kept on the device is only replaced by a write that stores its successor, never removed because it could not be checked (pqbox failing to load, for instance, is an error, not a wrong key)
+- **Several tabs**: a tab only writes under the key the vault still uses, checked in the same transaction. When another tab changes the password (a new data key) or erases the vault, it tells the others (BroadcastChannel): they lock, or open again with the device key
+- **Content Security Policy**: the built page allows the app's own scripts only (plus `'wasm-unsafe-eval'` for pqbox's WebAssembly), no inline script, no plugin (`csp.ts`; a `<meta>` tag on GitHub Pages, a header in the Docker image)
+- **Persistent storage**: once the vault is created or opened, the app asks the browser not to evict its storage when space runs low
+- **A vault from a newer version** is never offered for erasing: the app asks to be updated, and keeps the cards
 
 ### Vaults, backups and links of earlier versions
 Nothing written by an earlier version is refused or deleted:

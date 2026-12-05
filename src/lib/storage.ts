@@ -5,6 +5,7 @@ import {
   base64ToArrayBuffer,
   base64ToBytes,
   bytesToBase64,
+  DecryptionError,
   deriveKeyFromPassword,
   asKey,
   isKey,
@@ -15,6 +16,7 @@ import {
   seal,
   unseal,
   unwrapKey,
+  wipe,
   wrapKey,
   type Key,
   type SealedData,
@@ -218,6 +220,30 @@ export class VaultChangedError extends Error {
   }
 }
 
+/**
+ * The vault got a new data key in another tab (its password was changed, or it was erased and set
+ * up again) while this tab still held the old one: nothing was written, and this tab is locked, so
+ * that nothing is ever sealed under a key the vault no longer opens.
+ */
+export class VaultKeyChangedError extends VaultLockedError {
+  constructor() {
+    super()
+    this.message = 'The vault was changed in another tab: unlock it again'
+    this.name = 'VaultKeyChangedError'
+  }
+}
+
+/** What was read before a write (cards, ways in) changed in another tab meanwhile: the work is done again. */
+class ChangedMeanwhileError extends VaultChangedError {}
+
+/** A write that would leave the vault with no way in (no password, no passkey, no device key). */
+export class LastWayInError extends Error {
+  constructor() {
+    super('This would leave no way into the vault')
+    this.name = 'LastWayInError'
+  }
+}
+
 let dbInstance: IDBPDatabase<CardVaultDB> | null = null
 /**
  * The unlocked vault: its data key (memory only) and record, and the key from the passkey's PRF
@@ -229,6 +255,136 @@ interface Session {
   prfKey?: Key
 }
 let session: Session | null = null
+
+/**
+ * Starts a session: the vault is open in this tab. Its storage is then asked to be persistent, so
+ * that the browser does not evict the vault when space runs low, and the tab listens for the
+ * other tabs' changes.
+ */
+function openSession(opened: Session): void {
+  const previous = session
+  session = opened
+  // A session replaced: its keys are cleared, unless the new session holds the same bytes (the
+  // same data key, opened another way). Those stay in memory anyway, and an operation still running
+  // on the previous session must not find them turned to zeros under it.
+  if (previous && previous !== opened) {
+    if (!sameBytes(previous.key, opened.key)) wipe(previous.key)
+    if (previous.prfKey && !(opened.prfKey && sameBytes(previous.prfKey, opened.prfKey))) wipe(previous.prfKey)
+  }
+  listenToOtherTabs()
+  requestPersistentStorage()
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a === b || (a.length === b.length && a.every((byte, i) => byte === b[i]))
+}
+
+/** Ends `ended` (if it is still this tab's session) and clears its keys from memory. */
+function endSession(ended: Session | null = session): void {
+  if (!ended) return
+  if (session === ended) session = null
+  // A key still used by the session that follows (same data key, another record) is kept
+  if (session?.key !== ended.key) wipe(ended.key)
+  if (session?.prfKey !== ended.prfKey) wipe(ended.prfKey)
+}
+
+/** Asks the browser to keep this origin's storage under pressure. Best effort: never waits, never fails. */
+function requestPersistentStorage(): void {
+  const storage = typeof navigator === 'undefined' ? undefined : navigator.storage
+  if (!storage || typeof storage.persist !== 'function') return
+  void (async () => {
+    try {
+      if (typeof storage.persisted === 'function' && (await storage.persisted())) return
+      await storage.persist()
+    } catch (error) {
+      console.warn('Persistent storage was not granted:', error)
+    }
+  })()
+}
+
+/** Tabs of this app tell each other when the vault record changes. */
+const CHANNEL_NAME = 'loyalty-card-vault:vault'
+let channel: BroadcastChannel | null | undefined
+const changeListeners = new Set<() => void>()
+
+function vaultChannel(): BroadcastChannel | null {
+  if (channel === undefined) {
+    try {
+      channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL_NAME)
+    } catch {
+      channel = null
+    }
+    channel?.addEventListener('message', () => {
+      checkSession().catch(error => console.error('Failed to check the vault after a change in another tab:', error))
+    })
+  }
+  return channel
+}
+
+function listenToOtherTabs(): void {
+  vaultChannel()
+}
+
+/** Tells the other tabs that the vault record changed (a new key, a new way in, an erase). */
+function announceVaultChange(): void {
+  try {
+    vaultChannel()?.postMessage('vault-changed')
+  } catch (error) {
+    console.error('Failed to tell the other tabs about the change:', error)
+  }
+}
+
+function notifyChange(): void {
+  for (const listener of changeListeners) {
+    try {
+      listener()
+    } catch (error) {
+      console.error(error)
+    }
+  }
+}
+
+/**
+ * Called when another tab changed the vault in a way that matters here: this tab's session was
+ * ended (the vault has another key, or was erased), or a locked tab may find a vault to open, or
+ * none. Read `getVaultState()` again then.
+ * @returns a function that stops listening
+ */
+export function onVaultChange(listener: () => void): () => void {
+  vaultChannel()
+  changeListeners.add(listener)
+  return () => {
+    changeListeners.delete(listener)
+  }
+}
+
+/**
+ * Another tab changed the vault record: a session whose key the vault still uses takes the new
+ * record; one whose key it no longer uses ends at once (nothing is written under it any more).
+ */
+async function checkSession(): Promise<void> {
+  const current = session
+  if (!current) {
+    notifyChange()
+    return
+  }
+  const stored = await readMeta()
+  if (session !== current) return
+  if (stored?.format === 2 && usesKeyOf(stored.meta, current.meta)) {
+    current.meta = stored.meta
+    return
+  }
+  endSession(current)
+  notifyChange()
+}
+
+/**
+ * Whether the vault record `stored` uses the same data key as `meta`. The check is sealed once per
+ * data key (a new one comes with every new key, never otherwise): it names the key.
+ */
+function usesKeyOf(stored: unknown, meta: VaultMeta): boolean {
+  return isObject(stored) && stored.version === 2 && isObject(stored.check) && stored.check.data === meta.check.data
+}
 
 async function initDB(): Promise<IDBPDatabase<CardVaultDB>> {
   if (dbInstance) {
@@ -291,12 +447,16 @@ function hasPasswordMeta(meta: VaultMeta): meta is PasswordVaultMeta | BridgedPa
 async function passwordMeta(key: Key, password: string, check: SealedData): Promise<PasswordVaultMeta> {
   const salt = await newSalt()
   const passwordKey = await deriveKeyFromPassword(password, salt)
-  return {
-    version: 2,
-    kdf: 'argon2id',
-    salt,
-    wrapped: await wrapKey(passwordKey, key, WRAPPED_KEY_CONTEXT),
-    check,
+  try {
+    return {
+      version: 2,
+      kdf: 'argon2id',
+      salt,
+      wrapped: await wrapKey(passwordKey, key, WRAPPED_KEY_CONTEXT),
+      check,
+    }
+  } finally {
+    wipe(passwordKey)
   }
 }
 
@@ -320,7 +480,8 @@ async function withoutStaleBridge(opened: Session): Promise<Session> {
   const pruned = pruneBridge(opened.meta, await getPasskeyRecord())
   if (pruned === opened.meta) return opened
   try {
-    await writeAll([{ store: SETTINGS_STORE, key: VAULT_KEY, value: pruned }], opened.meta)
+    await writeAll([{ store: SETTINGS_STORE, key: VAULT_KEY, value: pruned }], { meta: opened.meta })
+    announceVaultChange()
     return { ...opened, meta: pruned }
   } catch (error) {
     console.error('Failed to remove the bridge to the 1.12 key:', error)
@@ -338,14 +499,86 @@ function sameRecord(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+/** Cards as read before sealing them: the whole store, or some ids (absent ones as undefined). */
+interface CardsSnapshot {
+  scope: 'all' | 'some'
+  values: Map<string, unknown>
+}
+
+/** What `writeAll` checks, in its own transaction, before writing anything. */
+interface Guard {
+  /** The vault record as read: another tab changing it aborts (VaultChangedError) */
+  meta?: unknown
+  /** No vault record may exist (setting one up) */
+  noVault?: true
+  /**
+   * The session the writes were sealed for: it must still be this tab's, and the vault must still
+   * use its key (VaultLockedError, VaultKeyChangedError: nothing is ever sealed under a lost key)
+   */
+  session?: { key: Key; meta: VaultMeta }
+  /** The cards the writes were made from: any of them changed meanwhile aborts (ChangedMeanwhileError) */
+  cards?: CardsSnapshot
+  /** Settings records the writes were decided on: any of them changed meanwhile aborts (ChangedMeanwhileError) */
+  settings?: Map<string, unknown>
+  /** Refuse (LastWayInError) if, once written, no way into the vault would be left */
+  keepWayIn?: true
+}
+
+/** The records that hold the ways into the vault. */
+const WAYS_IN = [VAULT_KEY, PASSKEY_KEY, DEVICE_KEY, LEGACY_DEVICE_KEY]
+
+/** Some settings records as they are now, read in one transaction. */
+async function readSettings(keys: string[]): Promise<Map<string, unknown>> {
+  const db = await initDB()
+  const tx = db.transaction(SETTINGS_STORE)
+  const values = await Promise.all(keys.map(key => tx.store.get(key)))
+  await tx.done
+  return new Map(keys.map((key, i) => [key, values[i]]))
+}
+
+/**
+ * Whether the records of `ways` (WAYS_IN, as stored or about to be) leave a way into the vault: a
+ * password, a passkey record or a key kept on the device. Read without any decryption, so that it
+ * can run inside a transaction. A record of an unknown format counts as a way in.
+ */
+function leavesWayIn(ways: Map<string, unknown>): boolean {
+  const raw = ways.get(VAULT_KEY)
+  if (raw === undefined) return true
+  const stored = parseMeta(raw)
+  if (stored.format === 2 && hasPasswordMeta(stored.meta)) return true
+  if (stored.format === 1 && stored.meta.kdf === 'PBKDF2-SHA256') return true
+  const passkey = ways.get(PASSKEY_KEY)
+  if (stored.format === 'unknown' ? passkey !== undefined : parsePasskeyRecord(passkey)) return true
+  if (ways.get(DEVICE_KEY) !== undefined) return true
+  const legacy = ways.get(LEGACY_DEVICE_KEY)
+  if (legacy === undefined) return false
+  // A 1.12 device key opens a migrated vault through the bridge only; 1.13 kept the key's bytes
+  return stored.format !== 2 || stored.meta.bridge !== undefined || isKey(legacy)
+}
+
+/** The cards store as it is now, read in one transaction. */
+async function readCards(ids?: string[]): Promise<CardsSnapshot> {
+  const db = await initDB()
+  const tx = db.transaction(CARDS_STORE)
+  const values = new Map<string, unknown>()
+  if (ids) {
+    const read = await Promise.all(ids.map(id => tx.store.get(id)))
+    ids.forEach((id, i) => values.set(id, read[i]))
+  } else {
+    const [keys, all] = await Promise.all([tx.store.getAllKeys(), tx.store.getAll()])
+    keys.forEach((key, i) => values.set(String(key), all[i]))
+  }
+  await tx.done
+  return { scope: ids ? 'some' : 'all', values }
+}
+
 /**
  * Applies every write in one transaction, in order: all or nothing. Encrypt before calling: a
  * transaction cannot wait on anything else (loading pqbox, deriving a key) without committing early.
- * With `expectedMeta`, the vault record is read first in the same transaction: if another tab
- * changed it, nothing is written (VaultChangedError).
- * @throws the first refused write (nothing is changed then)
+ * What `guard` names is read first in the same transaction: if it changed, nothing is written.
+ * @throws the first refused write or the failed guard (nothing is changed then)
  */
-async function writeAll(writes: Write[], expectedMeta?: unknown): Promise<void> {
+async function writeAll(writes: Write[], guard: Guard = {}): Promise<void> {
   const db = await initDB()
   const tx = db.transaction([CARDS_STORE, SETTINGS_STORE], 'readwrite')
   // Its failure is handled below, once every write has settled.
@@ -360,8 +593,47 @@ async function writeAll(writes: Write[], expectedMeta?: unknown): Promise<void> 
     }
     throw reason
   }
-  if (expectedMeta !== undefined && !sameRecord(await settings.get(VAULT_KEY), expectedMeta)) {
-    abort(new VaultChangedError())
+  if (guard.meta !== undefined || guard.noVault || guard.session) {
+    const stored = await settings.get(VAULT_KEY)
+    if (guard.noVault && stored !== undefined) abort(new Error('A vault already exists'))
+    if (guard.meta !== undefined && !sameRecord(stored, guard.meta)) abort(new VaultChangedError())
+    if (guard.session) {
+      if (session?.key !== guard.session.key) abort(new VaultLockedError())
+      if (!usesKeyOf(stored, guard.session.meta)) abort(new VaultKeyChangedError())
+    }
+  }
+  if (guard.cards) {
+    let same: boolean
+    if (guard.cards.scope === 'all') {
+      const [keys, values] = await Promise.all([cards.getAllKeys(), cards.getAll()])
+      same =
+        keys.length === guard.cards.values.size &&
+        keys.every((key, i) => {
+          const id = String(key)
+          return guard.cards!.values.has(id) && sameRecord(values[i], guard.cards!.values.get(id))
+        })
+    } else {
+      const ids = [...guard.cards.values.keys()]
+      const values = await Promise.all(ids.map(id => cards.get(id)))
+      same = ids.every((id, i) => sameRecord(values[i], guard.cards!.values.get(id)))
+    }
+    if (!same) abort(new ChangedMeanwhileError())
+  }
+  if (guard.settings || guard.keepWayIn) {
+    const keys = [...new Set([...(guard.settings?.keys() ?? []), ...(guard.keepWayIn ? WAYS_IN : [])])]
+    const stored = await Promise.all(keys.map(key => settings.get(key)))
+    const now = new Map(keys.map((key, i) => [key, stored[i]]))
+    // A CryptoKey (1.12) shows as {}: one changed for another is not seen, which only 1.12 does
+    if (guard.settings && [...guard.settings].some(([key, value]) => !sameRecord(now.get(key), value))) {
+      abort(new ChangedMeanwhileError())
+    }
+    if (guard.keepWayIn) {
+      const after = new Map(WAYS_IN.map(key => [key, now.get(key)]))
+      for (const write of writes) {
+        if (write.store === SETTINGS_STORE && after.has(write.key)) after.set(write.key, write.value)
+      }
+      if (!leavesWayIn(after)) abort(new LastWayInError())
+    }
   }
   // A put can also throw at once (e.g. DataCloneError): count that as a refused write too.
   const attempt = (write: Write): Promise<unknown> => {
@@ -380,15 +652,61 @@ async function writeAll(writes: Write[], expectedMeta?: unknown): Promise<void> 
 }
 
 /**
- * The writes that seal the cards an earlier version left in clear text. Nothing else is touched:
- * a record this version cannot read stays as it is.
+ * Writes sealed under `current`'s key, refused unless the vault still uses it. A vault that got
+ * another key in another tab ends this tab's session (VaultKeyChangedError).
  */
-async function sealPlainCards(key: Key): Promise<Write[]> {
-  const db = await initDB()
-  const plain = (await db.getAll(CARDS_STORE)).filter(isPlainCard)
+async function writeForSession(current: Session, writes: Write[], guard: Omit<Guard, 'session'> = {}): Promise<void> {
+  try {
+    await writeAll(writes, { ...guard, session: { key: current.key, meta: current.meta } })
+  } catch (error) {
+    if (error instanceof VaultKeyChangedError) {
+      endSession(current)
+      notifyChange()
+    }
+    throw error
+  }
+}
+
+const ATTEMPTS = 3
+
+/**
+ * Runs `work` (read, decide or seal, write in one guarded transaction) again when another tab
+ * changed what it read in between: no card is overwritten with an older copy or left under an old
+ * key, and no way in is removed on a decision made on records that changed.
+ * @throws VaultChangedError when they kept changing
+ */
+async function retryOnChange<T>(work: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work()
+    } catch (error) {
+      if (!(error instanceof ChangedMeanwhileError) || attempt >= ATTEMPTS) throw error
+    }
+  }
+}
+
+/**
+ * The writes that seal the cards an earlier version left in clear text, among `snapshot`. Nothing
+ * else is touched: a record this version cannot read stays as it is.
+ */
+async function sealPlainCards(key: Key, snapshot: CardsSnapshot): Promise<Write[]> {
+  const plain = [...snapshot.values.values()].filter(
+    (value): value is LoyaltyCard => isObject(value) && isPlainCard(value)
+  )
   return Promise.all(
     plain.map(async card => ({ store: CARDS_STORE, key: card.id, value: await sealCard(key, card) }) as const)
   )
+}
+
+/**
+ * Records a new vault: `writes` with the plain cards sealed under `key`, in one transaction that
+ * is refused if a vault appeared meanwhile (another tab) or a plain card changed.
+ */
+async function recordNewVault(key: Key, writes: Write[]): Promise<void> {
+  await retryOnChange(async () => {
+    const snapshot = await readCards()
+    await writeAll([...(await sealPlainCards(key, snapshot)), ...writes], { noVault: true, cards: snapshot })
+  })
 }
 
 /** A new passkey, and the record that seals the data key under its PRF output. */
@@ -396,6 +714,7 @@ async function registerPasskey(key: Key): Promise<{ record: PasskeyRecord; prfKe
   const prfSalt = crypto.getRandomValues(new Uint8Array(32)).buffer
   const { credentialId, prfOutput } = await createPasskey(prfSalt)
   const prfKey = await keyFromPrf(prfOutput)
+  wipe(prfOutput)
   return { record: await passkeyRecord(credentialId, arrayBufferToBase64(prfSalt), prfKey, key), prfKey }
 }
 
@@ -412,18 +731,25 @@ type PasskeyOpening =
 async function promptPasskey(record: AnyPasskeyRecord): Promise<PasskeyOpening> {
   const prfOutput = await getPrfOutput(record.credentialId, base64ToArrayBuffer(record.prfSalt))
   if (record.version === 1) {
+    let raw: Uint8Array<ArrayBuffer> | undefined
     try {
-      const raw = base64ToBytes(await legacyUnseal(await legacyKeyFromPrf(prfOutput), record.wrapped, LEGACY_PASSKEY_CONTEXT))
+      raw = base64ToBytes(await legacyUnseal(await legacyKeyFromPrf(prfOutput), record.wrapped, LEGACY_PASSKEY_CONTEXT))
       return { version: 1, prfOutput, legacyKey: await legacyImportKey(raw) }
     } catch {
+      wipe(prfOutput)
       throw new PasskeyMismatchError()
+    } finally {
+      wipe(raw)
     }
   }
   const prfKey = await keyFromPrf(prfOutput)
+  wipe(prfOutput)
   try {
     return { version: 2, prfKey, key: await unwrapKey(prfKey, record.wrapped, PASSKEY_CONTEXT) }
-  } catch {
-    throw new PasskeyMismatchError()
+  } catch (error) {
+    wipe(prfKey)
+    if (error instanceof DecryptionError) throw new PasskeyMismatchError()
+    throw error
   }
 }
 
@@ -484,12 +810,16 @@ async function getVaultMeta(): Promise<VaultMeta | undefined> {
   return stored?.format === 2 ? stored.meta : undefined
 }
 
-/** Whether `key` is the vault's data key. */
+/**
+ * Whether `key` is the vault's data key: false only when the vault's check does not authenticate
+ * under it. Any other failure (pqbox failing to load) is thrown: nothing may be decided on it.
+ */
 async function opensVault(key: Key, meta: VaultMeta): Promise<boolean> {
   try {
     return (await unseal(key, meta.check, CHECK_CONTEXT)) === CHECK_TEXT
-  } catch {
-    return false
+  } catch (error) {
+    if (error instanceof DecryptionError) return false
+    throw error
   }
 }
 
@@ -505,17 +835,23 @@ async function opensLegacyVault(legacyKey: CryptoKey, meta: LegacyVaultMeta): Pr
 /** The data key a 1.12 key opens through the bridge, when it is this vault's; null otherwise. */
 async function keyFromBridge(legacyKey: CryptoKey, meta: VaultMeta): Promise<Key | null> {
   if (!meta.bridge) return null
+  let key: Uint8Array
   try {
-    const key = base64ToBytes(await legacyUnseal(legacyKey, meta.bridge, BRIDGE_CONTEXT))
-    return isKey(key) && (await opensVault(key, meta)) ? key : null
+    key = base64ToBytes(await legacyUnseal(legacyKey, meta.bridge, BRIDGE_CONTEXT))
   } catch {
     return null
   }
+  if (isKey(key) && (await opensVault(key, meta))) return key
+  wipe(key)
+  return null
 }
 
 async function getPasskeyRecord(): Promise<AnyPasskeyRecord | undefined> {
   const db = await initDB()
-  const record = await db.get(SETTINGS_STORE, PASSKEY_KEY)
+  return parsePasskeyRecord(await db.get(SETTINGS_STORE, PASSKEY_KEY))
+}
+
+function parsePasskeyRecord(record: unknown): AnyPasskeyRecord | undefined {
   if (
     !isObject(record) ||
     typeof record.credentialId !== 'string' ||
@@ -548,26 +884,6 @@ async function migrateLegacyVault(old: LegacyVaultMeta, legacyKey: CryptoKey, wa
   const key = await randomKey()
   const writes: Write[] = []
 
-  for (const id of await db.getAllKeys(CARDS_STORE)) {
-    const value = await db.get(CARDS_STORE, id)
-    if (!isObject(value)) continue
-    let card: LoyaltyCard | null = null
-    if (isLegacySealedCard(value)) {
-      try {
-        card = JSON.parse(await legacyUnseal(legacyKey, value, `card:${String(id)}`)) as LoyaltyCard
-      } catch {
-        // Not readable with this key (tampered, moved, or sealed by another vault): kept as is.
-        console.error(`Card ${String(id)} could not be decrypted: left as it is`)
-      }
-    } else if (isPlainCard(value)) {
-      card = value
-    }
-    // A card is sealed under its own id: one without an id cannot be written, and stays as it was
-    if (card && typeof card.id === 'string' && card.id) {
-      writes.push({ store: CARDS_STORE, key: card.id, value: await sealCard(key, card) })
-    }
-  }
-
   const check = await checkFor(key)
   const record = await getPasskeyRecord()
   const passwordStays = old.kdf === 'PBKDF2-SHA256' && way.by !== 'password'
@@ -599,48 +915,98 @@ async function migrateLegacyVault(old: LegacyVaultMeta, legacyKey: CryptoKey, wa
     writes.push({ store: SETTINGS_STORE, key: LEGACY_DEVICE_KEY, value: undefined })
   }
 
-  await writeAll(writes, old)
+  // The cards are read, decrypted and sealed again before the transaction, which checks that none
+  // changed meanwhile (an older version still open in another tab): if one did, all over again.
+  await retryOnChange(async () => {
+    const snapshot = await readCards()
+    const cardWrites = await sealLegacyCards(snapshot, legacyKey, key)
+    await writeAll([...cardWrites, ...writes], { meta: old, cards: snapshot })
+  })
+  if (way.by === 'passkey') wipe(way.prfOutput)
   return { key, meta, prfKey }
 }
 
-/**
- * Opens the vault with the key kept on this device, if any: the data key's bytes, or a 1.12 device
- * key (through the bridge), which is then replaced by the data key. A key of bytes that does not
- * open this vault is forgotten; a 1.12 key never is.
- */
-async function openWithDeviceKey(meta: VaultMeta): Promise<Session | null> {
-  const db = await initDB()
-  const stored = await db.get(SETTINGS_STORE, DEVICE_KEY)
-  if (stored !== undefined) {
-    const key = asKey(stored)
-    if (key && (await opensVault(key, meta))) return { key, meta }
-    await db.delete(SETTINGS_STORE, DEVICE_KEY)
-  }
-
-  const legacy = await db.get(SETTINGS_STORE, LEGACY_DEVICE_KEY)
-  if (legacy === undefined) return null
-  let key: Key | null = null
-  if (isCryptoKey(legacy)) {
-    key = await keyFromBridge(legacy, meta)
-  } else {
-    // 1.13 kept the key's bytes under this name
-    key = asKey(legacy)
-    if (!key || !(await opensVault(key, meta))) {
-      await db.delete(SETTINGS_STORE, LEGACY_DEVICE_KEY)
-      return null
+/** The writes that seal under `key` every card of `snapshot` the 1.12 key opens, or left in clear. */
+async function sealLegacyCards(snapshot: CardsSnapshot, legacyKey: CryptoKey, key: Key): Promise<Write[]> {
+  const writes: Write[] = []
+  for (const [id, value] of snapshot.values) {
+    if (!isObject(value)) continue
+    const stored = value as StoredCard
+    let card: LoyaltyCard | null = null
+    if (isLegacySealedCard(stored)) {
+      try {
+        card = JSON.parse(await legacyUnseal(legacyKey, stored, `card:${id}`)) as LoyaltyCard
+      } catch {
+        // Not readable with this key (tampered, moved, or sealed by another vault): kept as is.
+        console.error(`Card ${id} could not be decrypted: left as it is`)
+      }
+    } else if (isPlainCard(stored)) {
+      card = stored
+    }
+    // A card is sealed under its own id: one without an id cannot be written, and stays as it was
+    if (card && typeof card.id === 'string' && card.id) {
+      writes.push({ store: CARDS_STORE, key: card.id, value: await sealCard(key, card) })
     }
   }
-  if (!key) return null
-  try {
-    await writeAll([
-      { store: SETTINGS_STORE, key: DEVICE_KEY, value: key },
-      { store: SETTINGS_STORE, key: LEGACY_DEVICE_KEY, value: undefined },
-    ])
-  } catch (error) {
-    // The earlier key still opens the vault next time
-    console.error('Failed to move the device key:', error)
+  return writes
+}
+
+/**
+ * The data key kept on this device, when it opens this vault: the data key's bytes
+ * (`vaultDeviceKey`), or a 1.12 device key (through the bridge) or 1.13 bytes (`deviceKey`).
+ * Nothing is ever deleted here: a key that does not open the vault stays as it is (only a
+ * replacement that is written removes one), and a failure that is not a failed check (pqbox not
+ * loading) is thrown, never taken for a wrong key. `ways`: the device key records as already read
+ * (to decide on the same records a guarded write then checks), else read here.
+ */
+async function deviceKeyFor(
+  meta: VaultMeta,
+  ways?: Map<string, unknown>
+): Promise<{ key: Key; legacy: boolean } | null> {
+  const records = ways ?? (await readSettings([DEVICE_KEY, LEGACY_DEVICE_KEY]))
+  const stored = asKey(records.get(DEVICE_KEY))
+  if (stored) {
+    if (await opensVault(stored, meta)) return { key: stored, legacy: false }
+    wipe(stored)
   }
-  return { key, meta }
+
+  const legacy = records.get(LEGACY_DEVICE_KEY)
+  if (legacy === undefined) return null
+  if (isCryptoKey(legacy)) {
+    const key = await keyFromBridge(legacy, meta)
+    return key ? { key, legacy: true } : null
+  }
+  // 1.13 kept the key's bytes under this name
+  const key = asKey(legacy)
+  if (!key) return null
+  if (await opensVault(key, meta)) return { key, legacy: true }
+  wipe(key)
+  return null
+}
+
+/**
+ * Opens the vault with the key kept on this device, if any. A key found under its earlier name
+ * (1.12, 1.13) is then written under `vaultDeviceKey`, and the earlier one removed in the same
+ * transaction: only once its replacement is stored.
+ */
+async function openWithDeviceKey(meta: VaultMeta): Promise<Session | null> {
+  const found = await deviceKeyFor(meta)
+  if (!found) return null
+  if (found.legacy) {
+    try {
+      await writeAll(
+        [
+          { store: SETTINGS_STORE, key: DEVICE_KEY, value: found.key },
+          { store: SETTINGS_STORE, key: LEGACY_DEVICE_KEY, value: undefined },
+        ],
+        { meta }
+      )
+    } catch (error) {
+      // The earlier key still opens the vault next time
+      console.error('Failed to move the device key:', error)
+    }
+  }
+  return { key: found.key, meta }
 }
 
 /**
@@ -658,7 +1024,8 @@ export async function getVaultState(): Promise<VaultState> {
     const db = await initDB()
     const deviceKey = await db.get(SETTINGS_STORE, LEGACY_DEVICE_KEY)
     if (isCryptoKey(deviceKey) && (await opensLegacyVault(deviceKey, stored.meta))) {
-      session = await migrateLegacyVault(stored.meta, deviceKey, { by: 'device' })
+      openSession(await migrateLegacyVault(stored.meta, deviceKey, { by: 'device' }))
+      announceVaultChange()
       return 'unlocked'
     }
     return 'locked'
@@ -667,7 +1034,12 @@ export async function getVaultState(): Promise<VaultState> {
   if (stored.format === 2) {
     const opened = await openWithDeviceKey(stored.meta)
     if (opened) {
-      session = opened
+      // Another call may have opened it meanwhile: one session only
+      if (session) {
+        wipe(opened.key)
+        return 'unlocked'
+      }
+      openSession(opened)
       return 'unlocked'
     }
   }
@@ -686,6 +1058,15 @@ async function refuseExistingVault(): Promise<void> {
   if ((await readRawMeta()) !== undefined) throw new Error('A vault already exists')
 }
 
+/** Whether this version reads the vault record: false for one written by a newer version. */
+export async function isVaultFormatSupported(): Promise<boolean> {
+  const stored = await readMeta()
+  if (!stored) return true
+  if (stored.format === 'unknown') return false
+  if (stored.format === 1) return stored.meta.kdf !== 'PBKDF2-SHA256' || isAcceptedIterations(stored.meta.iterations)
+  return stored.meta.kdf !== 'pbkdf2-sha256' || isAcceptedIterations(stored.meta.iterations)
+}
+
 /**
  * Creates the vault with this password, sealing every card left in clear text by an earlier
  * version. The sealed cards replace the plain ones and the vault is recorded in one transaction:
@@ -695,12 +1076,12 @@ export async function createVault(password: string): Promise<void> {
   await refuseExistingVault()
   const key = await randomKey()
   const meta = await passwordMeta(key, password, await checkFor(key))
-  await writeAll([
-    ...(await sealPlainCards(key)),
+  await recordNewVault(key, [
     { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
     { store: SETTINGS_STORE, key: 'useEncryption', value: true },
   ])
-  session = { key, meta }
+  openSession({ key, meta })
+  announceVaultChange()
 }
 
 /**
@@ -713,13 +1094,13 @@ export async function createVaultWithPasskey(): Promise<void> {
   const key = await randomKey()
   const meta: PasskeyVaultMeta = { version: 2, kdf: 'none', check: await checkFor(key) }
   const { record, prfKey } = await registerPasskey(key)
-  await writeAll([
-    ...(await sealPlainCards(key)),
+  await recordNewVault(key, [
     { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
     { store: SETTINGS_STORE, key: PASSKEY_KEY, value: record },
     { store: SETTINGS_STORE, key: 'useEncryption', value: true },
   ])
-  session = { key, meta, prfKey }
+  openSession({ key, meta, prfKey })
+  announceVaultChange()
 }
 
 /**
@@ -730,13 +1111,13 @@ export async function createVaultWithoutLock(): Promise<void> {
   await refuseExistingVault()
   const key = await randomKey()
   const meta: PasskeyVaultMeta = { version: 2, kdf: 'none', check: await checkFor(key) }
-  await writeAll([
-    ...(await sealPlainCards(key)),
+  await recordNewVault(key, [
     { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
     { store: SETTINGS_STORE, key: DEVICE_KEY, value: key },
     { store: SETTINGS_STORE, key: 'useEncryption', value: true },
   ])
-  session = { key, meta }
+  openSession({ key, meta })
+  announceVaultChange()
 }
 
 async function hasDeviceKey(): Promise<boolean> {
@@ -747,6 +1128,15 @@ async function hasDeviceKey(): Promise<boolean> {
   )
 }
 
+/** Whether a key kept on this device opens the vault (one that does not is no way in). */
+async function deviceKeyOpens(meta: VaultMeta, ways?: Map<string, unknown>): Promise<boolean> {
+  const found = await deviceKeyFor(meta, ways)
+  if (!found) return false
+  // The session's own bytes are never handed out: this is a copy read from storage
+  wipe(found.key)
+  return true
+}
+
 function forgetDeviceKeyWrites(): Write[] {
   return [
     { store: SETTINGS_STORE, key: DEVICE_KEY, value: undefined },
@@ -754,14 +1144,33 @@ function forgetDeviceKeyWrites(): Write[] {
   ]
 }
 
-/** Whether the key kept on this device is the only way in (no password, no passkey). */
-async function deviceKeyIsOnlyWayIn(): Promise<boolean> {
-  const stored = await readMeta()
-  if (!stored) return false
+/**
+ * Whether the key kept on this device is the only way in (no password, no passkey), from the
+ * records of `ways` (WAYS_IN, read in one transaction).
+ */
+function deviceKeyIsOnlyWayIn(ways: Map<string, unknown>): boolean {
+  const raw = ways.get(VAULT_KEY)
+  if (raw === undefined) return false
+  const stored = parseMeta(raw)
   if (stored.format === 2 && hasPasswordMeta(stored.meta)) return false
   if (stored.format === 1 && stored.meta.kdf === 'PBKDF2-SHA256') return false
   // An unknown format: keep everything
-  return stored.format === 'unknown' || (await getPasskeyRecord()) === undefined
+  return stored.format === 'unknown' || parsePasskeyRecord(ways.get(PASSKEY_KEY)) === undefined
+}
+
+/**
+ * Forgets the key kept on this device unless it is the only way in. Decided and written on the
+ * same records, re-checked in the write's transaction: another tab removing the passkey meanwhile
+ * makes it decide again, so that the two never leave the vault without a way in.
+ * @returns false when the device key was kept (the only way in)
+ */
+async function forgetDeviceKeyUnlessOnlyWayIn(): Promise<boolean> {
+  return retryOnChange(async () => {
+    const ways = await readSettings(WAYS_IN)
+    if (deviceKeyIsOnlyWayIn(ways)) return false
+    await writeAll(forgetDeviceKeyWrites(), { settings: ways, keepWayIn: true })
+    return true
+  })
 }
 
 /** Whether the vault has a master password (a vault created with a passkey only has none). */
@@ -774,6 +1183,7 @@ export async function hasPassword(): Promise<boolean> {
 /**
  * The data key `password` opens, from the vault record; null for a wrong password.
  * A 1.13 record has no wrapped key: the password's key is the data key.
+ * @throws anything but a failed check (pqbox not loading): never taken for a wrong password
  */
 async function keyFromPassword(meta: VaultMeta, password: string): Promise<Key | null> {
   let key: Key | null = null
@@ -784,15 +1194,25 @@ async function keyFromPassword(meta: VaultMeta, password: string): Promise<Key |
     } else {
       try {
         key = await unwrapKey(passwordKey, meta.wrapped, WRAPPED_KEY_CONTEXT)
-      } catch {
-        return null
+      } catch (error) {
+        if (error instanceof DecryptionError) return null
+        throw error
+      } finally {
+        wipe(passwordKey)
       }
     }
   } else if (meta.kdf === 'pbkdf2-sha256') {
     if (!isAcceptedIterations(meta.iterations)) throw new UnsupportedVaultError()
     key = await keyFromBridge(await legacyDeriveKey(password, meta.salt, meta.iterations), meta)
   }
-  return key && (await opensVault(key, meta)) ? key : null
+  if (!key) return null
+  let opens = false
+  try {
+    opens = await opensVault(key, meta)
+  } finally {
+    if (!opens) wipe(key)
+  }
+  return opens ? key : null
 }
 
 /**
@@ -811,7 +1231,8 @@ export async function unlockVault(password: string): Promise<void> {
     if (!isAcceptedIterations(old.iterations)) throw new UnsupportedVaultError()
     const legacyKey = await legacyDeriveKey(password, old.salt!, old.iterations)
     if (!(await opensLegacyVault(legacyKey, old))) throw new WrongPasswordError()
-    session = await migrateLegacyVault(old, legacyKey, { by: 'password', password })
+    openSession(await migrateLegacyVault(old, legacyKey, { by: 'password', password }))
+    announceVaultChange()
     return
   }
 
@@ -820,23 +1241,30 @@ export async function unlockVault(password: string): Promise<void> {
   const key = await keyFromPassword(meta, password)
   if (!key) throw new WrongPasswordError()
   if (meta.kdf === 'argon2id') {
-    session = await withoutStaleBridge({ key, meta })
+    openSession(await withoutStaleBridge({ key, meta }))
     return
   }
-  session = { key, meta }
+  const opened: Session = { key, meta }
+  openSession(opened)
 
   // A password still in the 1.12 format, typed at last: wrap the data key under Argon2id, and drop
-  // the bridge if nothing needs it any more.
+  // the bridge if nothing needs it any more. The move works on its own copy of the key (the
+  // session's is wiped when it ends meanwhile: locked, or replaced by another unlock), and writes
+  // only while this session is still the tab's.
+  const working = new Uint8Array(key)
   try {
     const upgraded = pruneBridge(
-      { ...(await passwordMeta(key, password, meta.check)), bridge: meta.bridge },
+      { ...(await passwordMeta(working, password, meta.check)), bridge: meta.bridge },
       await getPasskeyRecord()
     )
-    await writeAll([{ store: SETTINGS_STORE, key: VAULT_KEY, value: upgraded }], meta)
-    session = { key, meta: upgraded }
+    await writeForSession(opened, [{ store: SETTINGS_STORE, key: VAULT_KEY, value: upgraded }], { meta })
+    if (session === opened) openSession({ ...opened, meta: upgraded })
+    announceVaultChange()
   } catch (error) {
     // The 1.12 password keeps opening the vault: the move is tried again next time.
     console.error('Failed to move the password to Argon2id:', error)
+  } finally {
+    wipe(working)
   }
 }
 
@@ -846,10 +1274,8 @@ export async function unlockVault(password: string): Promise<void> {
  * only way in: it opens again on the next launch.
  */
 export async function lockVault(): Promise<void> {
-  const keep = await deviceKeyIsOnlyWayIn()
-  session = null
-  if (keep) return
-  await writeAll(forgetDeviceKeyWrites())
+  endSession()
+  await forgetDeviceKeyUnlessOnlyWayIn()
 }
 
 /** Whether a passkey can unlock the vault. */
@@ -864,45 +1290,58 @@ export async function hasPasskeyUnlock(): Promise<boolean> {
  */
 export async function enablePasskeyUnlock(password?: string): Promise<void> {
   const current = unlocked()
-  let meta = current.meta
+  const before = current.meta
+  let meta = before
   if (!hasPasswordMeta(meta)) {
     if (await getPasskeyRecord()) throw new Error('This vault already opens with its passkey')
   } else {
-    const confirmed = password !== undefined && (await keyFromPassword(meta, password))
+    const confirmed = password !== undefined ? await keyFromPassword(meta, password) : null
     if (!confirmed) throw new WrongPasswordError()
-    if (meta.kdf === 'pbkdf2-sha256') meta = await passwordMeta(current.key, password, meta.check)
+    wipe(confirmed)
+    if (meta.kdf === 'pbkdf2-sha256') meta = await passwordMeta(current.key, password!, meta.check)
   }
 
   const { record, prfKey } = await registerPasskey(current.key)
   meta = pruneBridge(meta, record)
-  await writeAll(
-    [
-      { store: SETTINGS_STORE, key: PASSKEY_KEY, value: record },
-      { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
-    ],
-    current.meta
-  )
-  session = { ...current, meta, prfKey }
+  try {
+    await writeForSession(
+      current,
+      [
+        { store: SETTINGS_STORE, key: PASSKEY_KEY, value: record },
+        { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
+      ],
+      { meta: before }
+    )
+  } catch (error) {
+    wipe(prfKey)
+    throw error
+  }
+  if (session?.key === current.key) openSession({ ...session, meta, prfKey })
+  else wipe(prfKey)
+  announceVaultChange()
 }
 
-/** The writes that seal every card readable under `oldKey` again under `newKey`. */
-async function resealCards(oldKey: Key, newKey: Key): Promise<Write[]> {
-  const db = await initDB()
+/**
+ * The writes that seal every card of `snapshot` readable under `oldKey` again under `newKey`. A
+ * card that does not open under `oldKey` is left as it is; any other failure stops everything.
+ */
+async function resealCards(oldKey: Key, newKey: Key, snapshot: CardsSnapshot): Promise<Write[]> {
   const writes: Write[] = []
-  for (const id of await db.getAllKeys(CARDS_STORE)) {
-    const value = await db.get(CARDS_STORE, id)
-    if (!value) continue
+  for (const [id, value] of snapshot.values) {
+    if (!isObject(value)) continue
+    const stored = value as StoredCard
     let card: LoyaltyCard | null = null
-    if (isSealed(value)) {
+    if (isSealed(stored)) {
       try {
-        card = JSON.parse(await unseal(oldKey, value, cardContext(String(id)))) as LoyaltyCard
-      } catch {
+        card = JSON.parse(await unseal(oldKey, stored, cardContext(id))) as LoyaltyCard
+      } catch (error) {
         // Unreadable under the current key already: left as is
+        if (!(error instanceof DecryptionError)) throw error
       }
-    } else if (isPlainCard(value)) {
-      card = value
+    } else if (isPlainCard(stored)) {
+      card = stored
     }
-    if (card) writes.push({ store: CARDS_STORE, key: String(id), value: await sealCard(newKey, card) })
+    if (card) writes.push({ store: CARDS_STORE, key: id, value: await sealCard(newKey, card) })
   }
   return writes
 }
@@ -922,153 +1361,255 @@ export async function unlockWithPasskey(): Promise<void> {
   const opening = await promptPasskey(record)
   if (stored.format === 1) {
     if (opening.version !== 1 || record.version !== 1 || !(await opensLegacyVault(opening.legacyKey, stored.meta))) {
+      if (opening.version === 2) wipe(opening.key, opening.prfKey)
+      else wipe(opening.prfOutput)
       throw new PasskeyMismatchError()
     }
-    session = await migrateLegacyVault(stored.meta, opening.legacyKey, {
-      by: 'passkey',
-      record,
-      prfOutput: opening.prfOutput,
-    })
+    openSession(
+      await migrateLegacyVault(stored.meta, opening.legacyKey, {
+        by: 'passkey',
+        record,
+        prfOutput: opening.prfOutput,
+      })
+    )
+    announceVaultChange()
     return
   }
 
   const meta = stored.meta
   if (opening.version === 2) {
-    if (!(await opensVault(opening.key, meta))) throw new PasskeyMismatchError()
-    session = await withoutStaleBridge({ key: opening.key, meta, prfKey: opening.prfKey })
+    let opens = false
+    try {
+      opens = await opensVault(opening.key, meta)
+    } finally {
+      if (!opens) wipe(opening.key, opening.prfKey)
+    }
+    if (!opens) throw new PasskeyMismatchError()
+    openSession(await withoutStaleBridge({ key: opening.key, meta, prfKey: opening.prfKey }))
     return
   }
 
   // A 1.12 passkey record on a migrated vault: the bridge leads to the data key
   const key = await keyFromBridge(opening.legacyKey, meta)
-  if (!key) throw new PasskeyMismatchError()
+  if (!key) {
+    wipe(opening.prfOutput)
+    throw new PasskeyMismatchError()
+  }
   const prfKey = await keyFromPrf(opening.prfOutput)
-  session = { key, meta, prfKey }
+  wipe(opening.prfOutput)
+  const opened: Session = { key, meta, prfKey }
+  openSession(opened)
+  // The move works on its own copies of the keys (the session's are wiped when it ends meanwhile:
+  // locked, or replaced by another unlock), and writes only while this session is still the tab's.
+  const workingKey = new Uint8Array(key)
+  const workingPrfKey = new Uint8Array(prfKey)
   try {
-    const upgraded = await passkeyRecord(record.credentialId, record.prfSalt, prfKey, key)
+    const upgraded = await passkeyRecord(record.credentialId, record.prfSalt, workingPrfKey, workingKey)
     const pruned = pruneBridge(meta, upgraded)
-    await writeAll(
+    await writeForSession(
+      opened,
       [
         { store: SETTINGS_STORE, key: PASSKEY_KEY, value: upgraded },
         { store: SETTINGS_STORE, key: VAULT_KEY, value: pruned },
       ],
-      meta
+      { meta }
     )
-    session = { key, meta: pruned, prfKey }
+    if (session === opened) openSession({ ...opened, meta: pruned })
+    announceVaultChange()
   } catch (error) {
     // The 1.12 record keeps opening the vault: the move is tried again next time.
     console.error('Failed to move the passkey record:', error)
+  } finally {
+    wipe(workingKey, workingPrfKey)
   }
 }
 
 /**
  * Stops unlocking with the passkey. The passkey itself stays in the device's password manager.
- * @throws Error when the passkey is the only way in (no password, no device key)
+ * @throws Error when the passkey is the only way in (no password, no device key that opens it)
  */
 export async function disablePasskeyUnlock(): Promise<void> {
-  const meta = await getVaultMeta()
-  // A vault in another format is moved at its next unlock first: its passkey record stays until then
-  if (!meta) throw new Error('No vault to change')
-  if (!hasPasswordMeta(meta) && !(await hasDeviceKey())) {
-    throw new Error('Set a password before turning off the passkey')
+  // Decided and written on the same records, re-checked in the write's transaction: another tab
+  // forgetting the device key meanwhile makes it decide again (never no way in left)
+  const pruned = await retryOnChange(async () => {
+    const ways = await readSettings(WAYS_IN)
+    const raw = ways.get(VAULT_KEY)
+    const stored = raw === undefined ? undefined : parseMeta(raw)
+    // A vault in another format is moved at its next unlock first: its passkey record stays until then
+    if (stored?.format !== 2) throw new Error('No vault to change')
+    const meta = stored.meta
+    // Checked against the record written: a 1.12 device key opens nothing once the bridge is gone
+    const pruned = pruneBridge(meta, undefined)
+    if (!hasPasswordMeta(pruned) && !(await deviceKeyOpens(pruned, ways))) {
+      throw new Error('Set a password before turning off the passkey')
+    }
+    await writeAll(
+      [
+        { store: SETTINGS_STORE, key: PASSKEY_KEY, value: undefined },
+        { store: SETTINGS_STORE, key: VAULT_KEY, value: pruned },
+      ],
+      { settings: ways, keepWayIn: true }
+    )
+    return pruned
+  })
+  if (session && usesKeyOf(pruned, session.meta)) openSession({ ...session, meta: pruned })
+  announceVaultChange()
+}
+
+/**
+ * The PRF key that opens `record` to the key of the vault `meta`: `prfKey` when it does (no
+ * prompt), otherwise the passkey's, asked for. What the passkey unseals passes the vault's check
+ * (no secret is compared): this also confirms who asks.
+ * @throws PasskeyCancelledError, PasskeyMismatchError
+ */
+async function prfKeyOpening(record: AnyPasskeyRecord, meta: VaultMeta, prfKey: Key | undefined): Promise<Key> {
+  if (prfKey && record.version === 2) {
+    let unwrapped: Key | undefined
+    let confirmed = false
+    try {
+      unwrapped = await unwrapKey(prfKey, record.wrapped, PASSKEY_CONTEXT)
+      confirmed = await opensVault(unwrapped, meta)
+    } catch (error) {
+      if (!(error instanceof DecryptionError)) throw error
+      confirmed = false
+    } finally {
+      wipe(unwrapped)
+    }
+    if (confirmed) return prfKey
   }
-  const pruned = pruneBridge(meta, undefined)
-  await writeAll(
-    [
-      { store: SETTINGS_STORE, key: PASSKEY_KEY, value: undefined },
-      { store: SETTINGS_STORE, key: VAULT_KEY, value: pruned },
-    ],
-    meta
-  )
-  if (session) session = { ...session, meta: pruned }
+  const opening = await promptPasskey(record)
+  const opened = opening.version === 2 ? opening.key : await keyFromBridge(opening.legacyKey, meta)
+  let opens = false
+  try {
+    opens = opened !== null && (await opensVault(opened, meta))
+  } finally {
+    wipe(opened)
+    if (!opens && opening.version === 2) wipe(opening.prfKey)
+    if (!opens && opening.version === 1) wipe(opening.prfOutput)
+  }
+  if (!opens) throw new PasskeyMismatchError()
+  if (opening.version === 2) return opening.prfKey
+  const fromPrf = await keyFromPrf(opening.prfOutput)
+  wipe(opening.prfOutput)
+  return fromPrf
 }
 
 /**
  * Sets the master password (a vault without one) or changes it, a forgotten one included: the
  * vault gets a new data key, and every card is sealed again under it, with the passkey record and
  * the device key, in one transaction (all or nothing), so that nothing the old password opened
- * (an old copy of the vault, an old backup) opens the vault any more. Who asks is confirmed first:
- * with the passkey when there is one (no prompt if it just unlocked the vault), otherwise with the
- * current password.
+ * (an old copy of the vault, an old backup) opens the vault any more. The cards are read again in
+ * that transaction: one changed by another tab meanwhile starts the sealing over. Who asks is
+ * confirmed first: with the passkey when there is one (no prompt if it just unlocked the vault),
+ * otherwise with the current password. The other tabs are told: they lock, or open again with the
+ * new device key.
  * @throws VaultLockedError, WrongPasswordError, PasskeyCancelledError, PasskeyMismatchError
  */
 export async function setVaultPassword(newPassword: string, currentPassword?: string): Promise<void> {
   const current = unlocked()
+  const before = current.meta
   const record = await getPasskeyRecord()
   let prfKey = current.prfKey
+  // The passkey record `prfKey` opens (confirmed against the vault's check)
+  let prfKeyRecord: AnyPasskeyRecord | undefined
   if (record) {
-    // The passkey opens this vault: what it unseals passes the vault's check (no secret is compared)
-    let confirmed = false
-    if (prfKey && record.version === 2) {
-      try {
-        confirmed = await opensVault(await unwrapKey(prfKey, record.wrapped, PASSKEY_CONTEXT), current.meta)
-      } catch {
-        confirmed = false
-      }
-    }
-    if (!confirmed) {
-      const opening = await promptPasskey(record)
-      const opened = opening.version === 2 ? opening.key : await keyFromBridge(opening.legacyKey, current.meta)
-      if (!opened || !(await opensVault(opened, current.meta))) throw new PasskeyMismatchError()
-      prfKey = opening.version === 2 ? opening.prfKey : await keyFromPrf(opening.prfOutput)
-    }
-  } else if (hasPasswordMeta(current.meta)) {
-    const confirmed = currentPassword !== undefined && (await keyFromPassword(current.meta, currentPassword))
+    prfKey = await prfKeyOpening(record, before, prfKey)
+    prfKeyRecord = record
+  } else if (hasPasswordMeta(before)) {
+    const confirmed = currentPassword !== undefined ? await keyFromPassword(before, currentPassword) : null
     if (!confirmed) throw new WrongPasswordError()
+    wipe(confirmed)
   }
 
   const key = await randomKey()
   const meta = await passwordMeta(key, newPassword, await checkFor(key))
-  const writes = await resealCards(current.key, key)
-  writes.push({ store: SETTINGS_STORE, key: VAULT_KEY, value: meta })
-  if (record && prfKey) {
-    writes.push({
-      store: SETTINGS_STORE,
-      key: PASSKEY_KEY,
-      value: await passkeyRecord(record.credentialId, record.prfSalt, prfKey, key),
+  try {
+    // The passkey record and the device keys are read with the cards and checked again in the
+    // write's transaction: a passkey set up, or a device key forgotten, in another tab meanwhile
+    // makes it decide again (never a passkey record left under the old key, or a key brought back).
+    await retryOnChange(async () => {
+      const ways = await readSettings([PASSKEY_KEY, DEVICE_KEY, LEGACY_DEVICE_KEY])
+      const snapshot = await readCards()
+      const settingsWrites: Write[] = [{ store: SETTINGS_STORE, key: VAULT_KEY, value: meta }]
+      const found = parsePasskeyRecord(ways.get(PASSKEY_KEY))
+      if (found) {
+        if (!prfKey || !sameRecord(found, prfKeyRecord)) {
+          // Another passkey record than the one confirmed (set up in another tab): its PRF key
+          const opening = await prfKeyOpening(found, before, prfKey)
+          if (opening !== prfKey && prfKey !== current.prfKey) wipe(prfKey)
+          prfKey = opening
+          prfKeyRecord = found
+        }
+        settingsWrites.push({
+          store: SETTINGS_STORE,
+          key: PASSKEY_KEY,
+          value: await passkeyRecord(found.credentialId, found.prfSalt, prfKey, key),
+        })
+      }
+      // The device key follows the new key, when it opened the vault ("don't ask", no lock)
+      if (await deviceKeyOpens(before, ways)) {
+        settingsWrites.push({ store: SETTINGS_STORE, key: DEVICE_KEY, value: key })
+        settingsWrites.push({ store: SETTINGS_STORE, key: LEGACY_DEVICE_KEY, value: undefined })
+      }
+      const cardWrites = await resealCards(current.key, key, snapshot)
+      await writeForSession(current, [...cardWrites, ...settingsWrites], {
+        meta: before,
+        cards: snapshot,
+        settings: ways,
+      })
     })
+  } catch (error) {
+    wipe(key)
+    if (prfKey !== current.prfKey) wipe(prfKey)
+    throw error
   }
-  if (await hasDeviceKey()) {
-    writes.push({ store: SETTINGS_STORE, key: DEVICE_KEY, value: key })
-    writes.push({ store: SETTINGS_STORE, key: LEGACY_DEVICE_KEY, value: undefined })
+  if (session?.key === current.key) {
+    openSession({ key, meta, prfKey })
+  } else {
+    wipe(key)
+    if (prfKey !== current.prfKey) wipe(prfKey)
   }
-  await writeAll(writes, current.meta)
-  session = { key, meta, prfKey }
+  announceVaultChange()
 }
 
-/** Whether the vault key is kept on this device ("don't ask on this device"). */
+/** Whether a key kept on this device opens the vault ("don't ask on this device", no lock). */
 export async function isDeviceRemembered(): Promise<boolean> {
-  return hasDeviceKey()
+  const meta = session?.meta ?? (await getVaultMeta())
+  return meta ? deviceKeyOpens(meta) : hasDeviceKey()
 }
 
 /**
  * "Don't ask on this device": keeps the data key in IndexedDB, so that the app opens unlocked.
  * Off forgets it.
- * @throws VaultLockedError (to turn it on), Error to turn it off when it is the only way in
+ * @throws VaultLockedError (to turn it on; VaultKeyChangedError when another tab gave the vault a
+ * new key: the key kept on the device is then left as it is), Error to turn it off when it is the
+ * only way in
  */
 export async function setRememberDevice(remember: boolean): Promise<void> {
   if (remember) {
-    const { key } = unlocked()
-    await writeAll([
-      { store: SETTINGS_STORE, key: DEVICE_KEY, value: key },
+    const current = unlocked()
+    await writeForSession(current, [
+      { store: SETTINGS_STORE, key: DEVICE_KEY, value: current.key },
       { store: SETTINGS_STORE, key: LEGACY_DEVICE_KEY, value: undefined },
     ])
   } else {
-    if (await deviceKeyIsOnlyWayIn()) throw new Error('Add a password or a passkey before locking the app')
-    await writeAll(forgetDeviceKeyWrites())
+    if (!(await forgetDeviceKeyUnlessOnlyWayIn())) {
+      throw new Error('Add a password or a passkey before locking the app')
+    }
   }
 }
 
 /**
- * What a backup of this vault is sealed with, so that the master password opens it anywhere: the
- * data key, the salt of the password's key and the data key wrapped under it (absent for a 1.13
- * vault, whose password key is the data key). Null for a vault without a password, or whose
- * password is still in the 1.12 format: a backup then needs a password of its own.
+ * What a backup of this vault is sealed with, so that the master password opens it anywhere: a
+ * copy of the data key (to wipe once used), the salt of the password's key and the data key
+ * wrapped under it (absent for a 1.13 vault, whose password key is the data key). Null for a vault
+ * without a password, or whose password is still in the 1.12 format: a backup then needs a
+ * password of its own.
  */
 export function vaultKdf(): { key: Key; salt: string; wrapped?: string } | null {
   const { key, meta } = unlocked()
   if (meta.kdf !== 'argon2id') return null
-  return { key, salt: meta.salt, ...(meta.wrapped ? { wrapped: meta.wrapped.data } : {}) }
+  return { key: new Uint8Array(key), salt: meta.salt, ...(meta.wrapped ? { wrapped: meta.wrapped.data } : {}) }
 }
 
 /**
@@ -1119,13 +1660,33 @@ export async function getSettings(): Promise<AppSettings> {
 }
 
 /**
- * Save a loyalty card, sealed under the vault key
- * @throws VaultLockedError
+ * Save a loyalty card, sealed under the vault key. Refused (nothing written) when the vault got
+ * another key in another tab meanwhile: this tab is locked then.
+ * @throws VaultLockedError, VaultKeyChangedError
  */
 export async function saveCard(card: LoyaltyCard): Promise<void> {
-  const { key } = unlocked()
-  const db = await initDB()
-  await db.put(CARDS_STORE, await sealCard(key, card), card.id)
+  const current = unlocked()
+  const sealed = await sealCard(current.key, card)
+  await writeForSession(current, [{ store: CARDS_STORE, key: card.id, value: sealed }])
+}
+
+/**
+ * The card stored as `value` under `id`, as this vault reads it: null when it does not open under
+ * `key` (tampered, moved, sealed under another key) or is of a format this version does not know.
+ * @throws anything but a failed decryption (pqbox not loading)
+ */
+async function readStoredCard(key: Key, id: string, value: unknown): Promise<LoyaltyCard | null> {
+  if (!isObject(value)) return null
+  const stored = value as StoredCard
+  if (isSealed(stored)) {
+    try {
+      return JSON.parse(await unseal(key, stored, cardContext(id))) as LoyaltyCard
+    } catch (error) {
+      if (error instanceof DecryptionError) return null
+      throw error
+    }
+  }
+  return isPlainCard(stored) ? stored : null
 }
 
 /**
@@ -1144,12 +1705,10 @@ export async function getAllCards(): Promise<LoyaltyCard[]> {
       const value = await db.get(CARDS_STORE, id)
       if (!value) continue
       if (isSealed(value)) {
-        try {
-          cards.push(JSON.parse(await unseal(key, value, cardContext(String(id)))) as LoyaltyCard)
-        } catch {
-          // Tampered with, or moved from another id: never shown, left for a backup to recover.
-          console.error(`Card ${id} could not be decrypted`)
-        }
+        const card = await readStoredCard(key, String(id), value)
+        if (card) cards.push(card)
+        // Tampered with, or moved from another id: never shown, left for a backup to recover.
+        else console.error(`Card ${id} could not be decrypted`)
       } else if (isPlainCard(value)) {
         // Written in clear by an older version still open in another tab: seal it now.
         cards.push(value)
@@ -1168,28 +1727,70 @@ export async function getAllCards(): Promise<LoyaltyCard[]> {
 
 /**
  * Delete a loyalty card
+ * @throws VaultLockedError, VaultKeyChangedError
  */
 export async function deleteCard(id: string): Promise<void> {
-  const db = await initDB()
-  await db.delete(CARDS_STORE, id)
+  const current = unlocked()
+  await writeForSession(current, [{ store: CARDS_STORE, key: id, value: undefined }])
+}
+
+/** What `importCardsRaw` did. */
+export interface ImportResult {
+  /** Cards written */
+  imported: number
+  /**
+   * Cards left out: a more recently edited copy was kept (the one in the vault, or a later one in
+   * the list), or the vault holds a record under that id that this version cannot read (kept as it is)
+   */
+  skipped: number
+}
+
+/** When a card was last edited (0 when unknown). */
+function editedAt(card: LoyaltyCard): number {
+  const value = Number(card.updatedAt)
+  return Number.isFinite(value) ? value : 0
 }
 
 /**
- * Store cards (restore, Catima or shared import), sealed under the vault key
- * @returns the number of cards stored
+ * Store cards (restore, Catima or shared import), sealed under the vault key, in one transaction.
+ * A card whose stored copy was edited more recently (`updatedAt`) is skipped, and so is one whose
+ * id holds a record this version cannot read: nothing newer, nothing unreadable, is overwritten.
+ * @throws VaultLockedError, VaultKeyChangedError (nothing is written then)
  */
-export async function importCardsRaw(cards: LoyaltyCard[]): Promise<number> {
-  let importedCount = 0
-  for (const card of cards) {
-    try {
-      await saveCard(card)
-      importedCount++
-    } catch (error) {
-      if (error instanceof VaultLockedError) throw error
-      console.error('Failed to import card:', error)
+export async function importCardsRaw(cards: LoyaltyCard[]): Promise<ImportResult> {
+  const current = unlocked()
+  const valid = cards.filter(card => typeof card.id === 'string' && card.id)
+  if (valid.length < cards.length) console.error(`${cards.length - valid.length} card(s) without an id were not imported`)
+  const ids = [...new Set(valid.map(card => card.id))]
+
+  return retryOnChange(async () => {
+    const snapshot = await readCards(ids)
+    /** The copy that wins for each id so far; `incoming` when it comes from `cards` */
+    const winners = new Map<string, { card: LoyaltyCard | null; incoming: boolean }>()
+    for (const [id, value] of snapshot.values) {
+      if (value === undefined) continue
+      // null: a record this version cannot read, never replaced
+      winners.set(id, { card: await readStoredCard(current.key, id, value), incoming: false })
     }
-  }
-  return importedCount
+
+    let skipped = 0
+    for (const card of valid) {
+      const winner = winners.get(card.id)
+      if (winner && (!winner.card || editedAt(winner.card) > editedAt(card))) {
+        skipped++
+        continue
+      }
+      if (winner?.incoming) skipped++
+      winners.set(card.id, { card, incoming: true })
+    }
+
+    const writes: Write[] = []
+    for (const [id, { card, incoming }] of winners) {
+      if (incoming && card) writes.push({ store: CARDS_STORE, key: id, value: await sealCard(current.key, card) })
+    }
+    await writeForSession(current, writes, { cards: snapshot })
+    return { imported: writes.length, skipped }
+  })
 }
 
 /**
@@ -1223,12 +1824,128 @@ export async function getLastOpenCard(): Promise<string | null> {
 }
 
 /**
- * Clear all data (cards, settings and the vault itself), then lock
+ * An encrypted copy of the vault: its records exactly as stored (cards sealed, the vault and
+ * passkey records), for a vault that cannot be opened here and is about to be erased. It opens
+ * again, once restored, with what opened the vault (its password, its passkey). The keys kept on
+ * this device are never in it: whoever holds the file holds only ciphertext.
+ */
+export interface EncryptedVaultCopy {
+  app: 'loyalty-card-vault'
+  kind: 'encrypted-vault-copy'
+  version: 1
+  exportedAt: number
+  cards: Array<[string, unknown]>
+  settings: Array<[string, unknown]>
+}
+
+/** Never copied: the keys kept on this device open the vault by themselves. */
+const NOT_COPIED = new Set([DEVICE_KEY, LEGACY_DEVICE_KEY])
+
+/**
+ * What JSON holds as it is: records, strings, numbers, booleans (never keys or bytes). A property
+ * set to `undefined` (e.g. `notes: undefined` on a card of an earlier version) is one JSON leaves
+ * out, as reading the record back would: it does not make the record unfit.
+ */
+function isPlainData(value: unknown): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (Array.isArray(value)) return value.every(isPlainData)
+  if (!isObject(value) || Object.getPrototypeOf(value) !== Object.prototype) return false
+  return Object.values(value).every(item => item === undefined || isPlainData(item))
+}
+
+/** An encrypted copy of the vault, and how many of its records could not be put in it. */
+export interface EncryptedCopyExport {
+  blob: Blob
+  /** Records left out (not plain data): an erase deletes them for good */
+  skipped: number
+}
+
+/** The vault's records, as an encrypted copy (see `EncryptedVaultCopy`). Works locked. */
+export async function exportEncryptedCopy(): Promise<EncryptedCopyExport> {
+  const db = await initDB()
+  const tx = db.transaction([CARDS_STORE, SETTINGS_STORE])
+  const [cardKeys, cardValues, settingKeys, settingValues] = await Promise.all([
+    tx.objectStore(CARDS_STORE).getAllKeys(),
+    tx.objectStore(CARDS_STORE).getAll(),
+    tx.objectStore(SETTINGS_STORE).getAllKeys(),
+    tx.objectStore(SETTINGS_STORE).getAll(),
+  ])
+  await tx.done
+  const cards = cardKeys.map((key, i): [string, unknown] => [String(key), cardValues[i]])
+  const settings = settingKeys
+    .map((key, i): [string, unknown] => [String(key), settingValues[i]])
+    .filter(([key]) => !NOT_COPIED.has(key))
+  const copy: EncryptedVaultCopy = {
+    app: 'loyalty-card-vault',
+    kind: 'encrypted-vault-copy',
+    version: 1,
+    exportedAt: Date.now(),
+    cards: cards.filter(([, value]) => isPlainData(value)),
+    settings: settings.filter(([, value]) => isPlainData(value)),
+  }
+  const skipped = cards.length + settings.length - copy.cards.length - copy.settings.length
+  return { blob: new Blob([JSON.stringify(copy)], { type: 'application/json' }), skipped }
+}
+
+function entriesOf(list: unknown): Array<[string, unknown]> {
+  if (!Array.isArray(list)) return []
+  return list.filter(
+    (entry): entry is [string, unknown] =>
+      Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && isPlainData(entry[1])
+  )
+}
+
+/**
+ * Puts a vault back from an encrypted copy, on a device that has no vault: every record as it was
+ * (a card already on this device under the same id is kept, never replaced). The vault then opens
+ * as it did, with its password or its passkey.
+ * @throws Error for a file that is not an encrypted copy, or when a vault exists (nothing is written)
+ */
+export async function restoreEncryptedCopy(text: string): Promise<void> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    parsed = null
+  }
+  if (
+    !isObject(parsed) ||
+    parsed.app !== 'loyalty-card-vault' ||
+    parsed.kind !== 'encrypted-vault-copy' ||
+    parsed.version !== 1
+  ) {
+    throw new Error('This file is not an encrypted copy of a vault')
+  }
+  const settings = entriesOf(parsed.settings).filter(([key]) => !NOT_COPIED.has(key))
+  if (!settings.some(([key]) => key === VAULT_KEY)) throw new Error('This copy holds no vault')
+  const cards = entriesOf(parsed.cards)
+
+  await retryOnChange(async () => {
+    const snapshot = await readCards()
+    await writeAll(
+      [
+        ...cards
+          .filter(([id]) => !snapshot.values.has(id))
+          .map(([id, value]): Write => ({ store: CARDS_STORE, key: id, value: value as StoredCard })),
+        ...settings.map(
+          ([key, value]): Write => ({ store: SETTINGS_STORE, key, value: value as CardVaultDB['settings']['value'] })
+        ),
+      ],
+      { noVault: true, cards: snapshot }
+    )
+  })
+  announceVaultChange()
+}
+
+/**
+ * Clear all data (cards, settings and the vault itself), then lock. The other tabs are told.
  * Use with caution - this will delete everything!
  */
 export async function clearAllData(): Promise<void> {
   const db = await initDB()
   const tx = db.transaction([CARDS_STORE, SETTINGS_STORE], 'readwrite')
   await Promise.all([tx.objectStore(CARDS_STORE).clear(), tx.objectStore(SETTINGS_STORE).clear(), tx.done])
-  session = null
+  endSession()
+  announceVaultChange()
 }

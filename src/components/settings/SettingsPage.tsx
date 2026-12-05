@@ -27,6 +27,9 @@ import { passkeyErrorMessage } from '../setup/passkeyMessages'
 import { createShareURL } from '../../lib/share-url'
 import { APP_VERSION } from '../../lib/version'
 import { resetSiteData } from '../../lib/site-reset'
+import { updateApp } from '../../lib/app-update'
+import { EraseConfirm } from '../ui/EraseConfirm'
+import { isEraseConfirmed } from '../ui/eraseConfirmation'
 import type { AppSettings } from '../../types'
 import './SettingsPage.css'
 
@@ -53,6 +56,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   const [shareUrl, setShareUrl] = useState<{ url: string; password: string } | null>(null)
   const [isSharing, setIsSharing] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
+  const [resetConfirmation, setResetConfirmation] = useState('')
   const [isUpdating, setIsUpdating] = useState(false)
   const [openHelpSection, setOpenHelpSection] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -324,7 +328,10 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
 
       if (result.success) {
         closeBackupPasswordModal()
-        setMessage({ type: 'success', text: `Imported ${result.cardCount} cards successfully` })
+        const kept = result.skippedCount
+          ? ` (${result.skippedCount} kept as they are: the copy on this device is more recent)`
+          : ''
+        setMessage({ type: 'success', text: `Imported ${result.cardCount} cards successfully${kept}` })
         onRefreshCards()
       } else if (result.needsPassword) {
         setBackupFile(file)
@@ -398,7 +405,13 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     await runCatimaImport(catimaFile, catimaPassword)
   }
 
+  const closeResetModal = () => {
+    setShowResetModal(false)
+    setResetConfirmation('')
+  }
+
   const handleReset = async () => {
+    if (!isEraseConfirmed(resetConfirmation)) return
     setIsResetting(true)
     try {
       // 1. Clear all data (IndexedDB)
@@ -409,7 +422,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
       await resetSiteData()
 
       setMessage({ type: 'success', text: 'All data and cache cleared. App will reset.' })
-      setShowResetModal(false)
+      closeResetModal()
 
       // 4. Hard reload (bypass cache)
       setTimeout(() => {
@@ -424,16 +437,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   const handleUpdate = async () => {
     setIsUpdating(true)
     try {
-      if ('serviceWorker' in navigator) {
-        const registration = await navigator.serviceWorker.getRegistration()
-        if (registration) {
-          const updated = await registration.update()
-          if (updated.waiting) {
-            updated.waiting.postMessage({ type: 'SKIP_WAITING' })
-          }
-        }
-      }
-      window.location.reload()
+      await updateApp()
     } catch {
       setMessage({ type: 'error', text: 'Update failed. Please try again.' })
       setIsUpdating(false)
@@ -864,25 +868,33 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
 
       <Modal
         isOpen={showResetModal}
-        onClose={() => setShowResetModal(false)}
+        onClose={closeResetModal}
         title="Reset All Data"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setShowResetModal(false)} disabled={isResetting}>
+            <Button variant="secondary" onClick={closeResetModal} disabled={isResetting}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={handleReset} loading={isResetting}>
+            <Button
+              variant="danger"
+              onClick={handleReset}
+              loading={isResetting}
+              disabled={!isEraseConfirmed(resetConfirmation)}
+            >
               Reset Everything
             </Button>
           </>
         }
       >
         <p>
-          Are you sure you want to delete all cards and settings? This action cannot be undone.
+          This deletes every card and setting on this device. It cannot be undone, and you will need to
+          go through the setup process again.
         </p>
-        <p>
-          You will need to go through the setup process again after resetting.
-        </p>
+        <p>Export a backup first: it is the only way to get your cards back.</p>
+        <Button variant="secondary" fullWidth onClick={handleExport} disabled={isResetting} data-testid="reset-backup">
+          Export a Backup First
+        </Button>
+        <EraseConfirm value={resetConfirmation} onChange={setResetConfirmation} disabled={isResetting} />
       </Modal>
 
       <Modal

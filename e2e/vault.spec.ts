@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
 const PASSWORD = 'Secret123'
 
@@ -217,9 +217,108 @@ test.describe('Vault encryption', () => {
     await addCard(page, 'Gone', '111111111111')
     await page.reload()
     await page.click('button:has-text("Forgot your password?")')
-    await page.click('.modal .btn--danger:has-text("Erase All Cards")')
+    const erase = page.locator('.modal .btn--danger:has-text("Erase All Cards")')
+    await expect(erase).toBeDisabled()
+
+    // An encrypted copy first, then the word typed
+    const download = page.waitForEvent('download')
+    await page.getByTestId('save-encrypted-copy').click()
+    const copy = await (await download).path()
+    await page.getByTestId('erase-confirm').fill('eras')
+    await expect(erase).toBeDisabled()
+    await page.getByTestId('erase-confirm').fill('erase')
+    await erase.click()
     await expect(page.getByTestId('setup-form')).toBeVisible()
     expect(await dumpDatabase(page)).toBe(JSON.stringify({ cards: [], settings: [] }))
+
+    // The password remembered after all: the copy puts the vault back, and it opens with it
+    await page.getByTestId('setup-restore-copy-file').setInputFiles(copy)
+    await unlock(page, PASSWORD)
+    await expect(page.getByText('Gone')).toBeVisible()
+  })
+
+  test('Reset All Data asks for the word, and offers a backup first', async ({ page }) => {
+    await freshStart(page)
+    await page.reload()
+    await setPassword(page, PASSWORD)
+    await addCard(page, 'Kept', '222222222222')
+    await openSettings(page)
+    await page.click('button:has-text("Reset All Data")')
+    const reset = page.locator('.modal .btn--danger:has-text("Reset Everything")')
+    await expect(reset).toBeDisabled()
+    const download = page.waitForEvent('download')
+    await page.getByTestId('reset-backup').click()
+    expect((await download).suggestedFilename()).toMatch(/^loyalty-cards-backup-\d+\.json$/)
+    await page.click('.modal button:has-text("Cancel")')
+    await page.click('button:has-text("Reset All Data")')
+    await expect(reset).toBeDisabled()
+    await page.getByTestId('erase-confirm').fill('ERASE')
+    await reset.click()
+    await expect(page.getByTestId('setup-form')).toBeVisible({ timeout: 15000 })
+  })
+
+  test('a vault written by a newer version: update the app, nothing to erase', async ({ page }) => {
+    await freshStart(page)
+    await page.reload()
+    await setPassword(page, PASSWORD)
+    await addCard(page, 'Future', '333333333333')
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open('loyalty-card-vault')
+          open.onerror = () => reject(open.error)
+          open.onsuccess = () => {
+            const db = open.result
+            const tx = db.transaction('settings', 'readwrite')
+            tx.objectStore('settings').put({ version: 3, kdf: 'future', check: { data: 'ZnV0dXJl' } }, 'vault')
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+          }
+        })
+    )
+    const before = await dumpDatabase(page)
+    await page.goto('/')
+    await expect(page.getByTestId('vault-newer-version')).toBeVisible()
+    await expect(page.getByText('This vault was made by a newer version')).toBeVisible()
+    await expect(page.getByRole('button', { name: /erase|reset/i })).toHaveCount(0)
+    expect(await dumpDatabase(page)).toBe(before)
+  })
+
+  test('a password changed in another tab locks this one: nothing is sealed under the old key', async ({
+    page,
+    context,
+  }) => {
+    await freshStart(page)
+    await page.reload()
+    await setPassword(page, PASSWORD)
+    await addCard(page, 'Shared', '444444444444')
+
+    const other = await context.newPage()
+    await other.goto('/')
+    await unlock(other, PASSWORD)
+    await expect(other.getByText('Shared')).toBeVisible()
+    await openSettings(other)
+    await other.click('button:has-text("Change Password")')
+    await other.locator('#vault-password-form input').nth(0).fill(PASSWORD)
+    await other.locator('#vault-password-form input').nth(1).fill('Newpass456')
+    await other.locator('#vault-password-form input').nth(2).fill('Newpass456')
+    await other.click('.modal button:has-text("Save")')
+    await expect(other.getByText('Password changed')).toBeVisible()
+
+    // The first tab is told, and asks for the (new) password
+    await expect(page.getByTestId('unlock-form')).toBeVisible()
+    await unlock(page, PASSWORD)
+    await expect(page.getByText('Wrong password')).toBeVisible()
+    await unlock(page, 'Newpass456')
+    await expect(page.getByText('Shared')).toBeVisible()
+    await addCard(page, 'After', '555555555555')
+    await other.close()
+
+    await page.goto('/')
+    await unlock(page, 'Newpass456')
+    await expect(page.locator('.card-item-wrapper')).toHaveCount(2)
   })
 })
 
