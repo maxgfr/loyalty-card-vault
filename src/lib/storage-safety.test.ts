@@ -10,6 +10,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import { openDB } from 'idb'
 import type { LoyaltyCard } from '../types'
+import { bytesToBase64 } from './crypto'
+import { LABELS } from './crypto-format'
+import { isCryptoKey, legacyImportKey, legacySeal } from './legacy-crypto'
 
 type Storage = typeof import('./storage')
 
@@ -240,7 +243,7 @@ describe('a vault that has no way in left (a 1.13 vault without a lock whose key
     await expect(storage.createVault('Secret123')).rejects.toThrow('A vault already exists')
     expect(await rawDump()).toBe(before)
 
-    const copy = JSON.parse(await readText(await storage.exportEncryptedCopy()))
+    const copy = JSON.parse(await readText((await storage.exportEncryptedCopy()).blob))
     expect(copy.cards.map(([id]: [string]) => id).sort()).toEqual(Object.keys(vault.db.cards).sort())
   })
 })
@@ -472,7 +475,7 @@ describe('an encrypted copy of the vault', () => {
     await storage.createVault('Secret123')
     await storage.saveCard(card('a', '4006381333931'))
     await storage.setRememberDevice(true)
-    const text = await readText(await storage.exportEncryptedCopy())
+    const text = await readText((await storage.exportEncryptedCopy()).blob)
     expect(text).not.toContain('4006381333931')
     expect(text).not.toContain('vaultDeviceKey')
 
@@ -486,7 +489,7 @@ describe('an encrypted copy of the vault', () => {
 
   it('never holds the key kept on this device, and is refused over an existing vault', async () => {
     await storage.createVaultWithoutLock()
-    const text = await readText(await storage.exportEncryptedCopy())
+    const text = await readText((await storage.exportEncryptedCopy()).blob)
     expect(JSON.parse(text).settings.map(([key]: [string]) => key)).not.toContain('vaultDeviceKey')
     const before = await rawDump()
     await expect(storage.restoreEncryptedCopy(text)).rejects.toThrow('A vault already exists')
@@ -652,5 +655,105 @@ describe('the last way in, with two tabs', () => {
     const next = await tab()
     if ((await next.getVaultState()) !== 'unlocked') await next.unlockWithPasskey()
     expect(await next.getVaultState()).toBe('unlocked')
+  })
+})
+
+describe('the last way in, once the bridge to 1.12 is gone', () => {
+  it('a 1.12 device key that opens the vault through the bridge only does not let the passkey go', async () => {
+    // A migrated vault without a password: its passkey, and a 1.12 device key through the bridge
+    await storage.createVaultWithoutLock()
+    await storage.saveCard(card('a', '111'))
+    await storage.enablePasskeyUnlock()
+    const key = (await rawSetting('vaultDeviceKey')) as Uint8Array
+    const legacyKey = await legacyImportKey(crypto.getRandomValues(new Uint8Array(32)))
+    const bridge = await legacySeal(legacyKey, bytesToBase64(key), LABELS.legacyBridge)
+    const meta = (await rawSetting('vault')) as Record<string, unknown>
+    const db = await openRaw()
+    await db.put('settings', { ...meta, bridge }, 'vault')
+    await db.delete('settings', 'vaultDeviceKey')
+    await db.put('settings', legacyKey, 'deviceKey')
+    db.close()
+    const before = await rawDump()
+
+    const next = await tab()
+    await expect(next.disablePasskeyUnlock()).rejects.toThrow('Set a password')
+    expect(await rawDump()).toBe(before)
+    expect((await rawSetting('vault')) as Record<string, unknown>).toHaveProperty('bridge')
+    expect(isCryptoKey(await rawSetting('deviceKey'))).toBe(true)
+    expect(await next.hasPasskeyUnlock()).toBe(true)
+
+    // Both ways in still open it
+    const withPasskey = await tab()
+    await withPasskey.unlockWithPasskey()
+    expect((await withPasskey.getAllCards()).map(c => c.id)).toEqual(['a'])
+  })
+})
+
+describe('a password change while another tab changes the ways in', () => {
+  it('seals again a passkey set up in another tab meanwhile: the passkey still opens the vault', async () => {
+    const a = await tab()
+    await a.createVault('Secret123')
+    await a.saveCard(card('a', '111'))
+    const b = await tab()
+    await b.unlockVault('Secret123')
+    hooks.beforeSeal = async context => {
+      if (!context.startsWith(CARD_LABEL)) return
+      hooks.beforeSeal = null
+      await b.enablePasskeyUnlock('Secret123')
+    }
+    await a.setVaultPassword('Newpass456', 'Secret123')
+    expect(hooks.beforeSeal).toBeNull()
+
+    let next = await tab()
+    await next.unlockWithPasskey()
+    expect((await next.getAllCards()).map(c => c.id)).toEqual(['a'])
+    next = await tab()
+    await next.unlockVault('Newpass456')
+    expect((await next.getAllCards()).map(c => c.id)).toEqual(['a'])
+  })
+
+  it('never brings back a device key forgotten in another tab meanwhile', async () => {
+    const a = await tab()
+    await a.createVault('Secret123')
+    await a.saveCard(card('a', '111'))
+    await a.setRememberDevice(true)
+    const b = await tab()
+    expect(await b.getVaultState()).toBe('unlocked')
+    hooks.beforeSeal = async context => {
+      if (!context.startsWith(CARD_LABEL)) return
+      hooks.beforeSeal = null
+      await b.setRememberDevice(false)
+    }
+    await a.setVaultPassword('Newpass456', 'Secret123')
+    expect(hooks.beforeSeal).toBeNull()
+
+    expect(await rawSetting('vaultDeviceKey')).toBeUndefined()
+    expect(await rawSetting('deviceKey')).toBeUndefined()
+    const next = await tab()
+    expect(await next.getVaultState()).toBe('locked')
+    await next.unlockVault('Newpass456')
+    expect((await next.getAllCards()).map(c => c.id)).toEqual(['a'])
+  })
+})
+
+describe('an encrypted copy of a vault with records of earlier versions', () => {
+  it('holds a card with a property left undefined, and counts a record it cannot hold', async () => {
+    await storage.createVault('Secret123')
+    await storage.saveCard(card('sealed', '111'))
+    const db = await openRaw()
+    await db.put('cards', card('legacy', '4006381333931', { notes: undefined }), 'legacy')
+    await db.put('cards', { id: 'bytes', data: new Uint8Array(4) }, 'bytes')
+    db.close()
+
+    const { blob, skipped } = await storage.exportEncryptedCopy()
+    const copy = JSON.parse(await readText(blob))
+    const ids = copy.cards.map(([id]: [string]) => id).sort()
+    expect(ids).toEqual(['legacy', 'sealed'])
+    expect(skipped).toBe(1)
+
+    const db2 = await openRaw()
+    await db2.delete('cards', 'bytes')
+    db2.close()
+    expect((await storage.exportEncryptedCopy()).skipped).toBe(0)
   })
 })

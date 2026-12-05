@@ -8,7 +8,7 @@ vi.mock('../../lib/storage', async importOriginal => {
   return {
     ...actual,
     clearAllData: vi.fn(async () => {}),
-    exportEncryptedCopy: vi.fn(async () => new Blob(['{}'])),
+    exportEncryptedCopy: vi.fn(async () => ({ blob: new Blob(['{}']), skipped: 0 })),
     hasPasskeyUnlock: vi.fn(async () => false),
     hasPassword: vi.fn(async () => true),
     isVaultFormatSupported: vi.fn(async () => true),
@@ -67,5 +67,17 @@ describe('UnlockPage', () => {
     fireEvent.click(erase)
     await waitFor(() => expect(onErased).toHaveBeenCalledOnce())
     expect(storage.clearAllData).toHaveBeenCalledOnce()
+  })
+
+  it('tells how many records the encrypted copy could not hold', async () => {
+    vi.mocked(storage.exportEncryptedCopy).mockResolvedValueOnce({ blob: new Blob(['{}']), skipped: 2 })
+    render(<UnlockPage onUnlock={vi.fn()} onErased={vi.fn()} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Forgot your password?' }))
+    expect(screen.queryByTestId('encrypted-copy-skipped')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save an Encrypted Copy' }))
+    expect(await screen.findByTestId('encrypted-copy-skipped')).toHaveTextContent(
+      '2 records could not be put in the copy: erasing deletes them for good.'
+    )
   })
 })

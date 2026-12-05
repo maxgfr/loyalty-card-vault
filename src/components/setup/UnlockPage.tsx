@@ -39,6 +39,8 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   const [isErasing, setIsErasing] = useState(false)
   const [eraseConfirmation, setEraseConfirmation] = useState('')
   const [copySaved, setCopySaved] = useState(false)
+  /** Records the encrypted copy could not hold (an erase deletes them for good) */
+  const [copySkipped, setCopySkipped] = useState(0)
   const [isUpdating, setIsUpdating] = useState(false)
   /** How this vault opens; null until read */
   const [methods, setMethods] = useState<{ passkey: boolean; password: boolean } | null>(null)
@@ -153,7 +155,9 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
 
   const handleSaveCopy = async () => {
     try {
-      downloadBackup(await exportEncryptedCopy(), `loyalty-cards-encrypted-copy-${Date.now()}.json`)
+      const { blob, skipped } = await exportEncryptedCopy()
+      downloadBackup(blob, `loyalty-cards-encrypted-copy-${Date.now()}.json`)
+      setCopySkipped(skipped)
       setCopySaved(true)
     } catch {
       setError('Could not save the encrypted copy. Please try again.')
@@ -416,6 +420,13 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
         <Button variant="secondary" fullWidth onClick={handleSaveCopy} disabled={isErasing} data-testid="save-encrypted-copy">
           {copySaved ? 'Encrypted Copy Saved' : 'Save an Encrypted Copy'}
         </Button>
+        {copySaved && copySkipped > 0 && (
+          <p className="setup-error" role="alert" data-testid="encrypted-copy-skipped">
+            {copySkipped === 1
+              ? '1 record could not be put in the copy: erasing deletes it for good.'
+              : `${copySkipped} records could not be put in the copy: erasing deletes them for good.`}
+          </p>
+        )}
         <EraseConfirm value={eraseConfirmation} onChange={setEraseConfirmation} disabled={isErasing} />
       </Modal>
     </div>
