@@ -20,7 +20,7 @@ pnpm test:coverage    # Run tests with coverage report
 pnpm lint             # Lint code with ESLint
 ```
 
-**Package Manager**: pnpm 10 (`pnpm.overrides` in package.json pins the stable semantic-release plugins)
+**Package Manager**: pnpm 10 (`overrides` in `pnpm-workspace.yaml` pins the stable semantic-release plugins; pnpm 11 and later ignore the `pnpm` field of package.json)
 
 ## Test Coverage
 
