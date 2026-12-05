@@ -21,6 +21,9 @@ updates:
       # Kept on 9.x, the preset the stable semantic-release plugins are tested with
       - dependency-name: conventional-changelog-conventionalcommits
         versions: [">=10"]
+      # babel-plugin-react-compiler 1.0 is built for Babel 7: under Babel 8 it leaves components uncompiled
+      - dependency-name: "@babel/core"
+        versions: [">=8"]
     groups:
       # Every encryption of the vault, backups and share links.
       crypto:

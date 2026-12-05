@@ -29,7 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@babel/core": "^8.1.4",
+    "@babel/core": "^7.29.7",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "@rolldown/plugin-babel": "^0.3.2",
@@ -60,12 +60,5 @@
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",
     "workbox-window": "^7.4.1"
-  },
-  "pnpm": {
-    "overrides": {
-      "@semantic-release/commit-analyzer": "13.0.1",
-      "@semantic-release/release-notes-generator": "14.1.1",
-      "@semantic-release/npm": "13.2.0"
-    }
   }
 }
