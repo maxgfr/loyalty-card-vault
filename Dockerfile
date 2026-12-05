@@ -1,13 +1,13 @@
 # Multi-stage build for Loyalty Card Vault PWA
 
 # Stage 1: Build the application
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 
 # Set working directory
 WORKDIR /app
 
-# Install pnpm
-RUN corepack enable && corepack prepare pnpm@10 --activate
+# Install pnpm (Node 25 and later no longer ship corepack)
+RUN npm install -g pnpm@10.34.9
 
 # Copy package files
 COPY package.json pnpm-lock.yaml ./
