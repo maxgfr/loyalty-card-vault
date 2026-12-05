@@ -1,9 +1,68 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest'
+import { BarcodeFormat as ZXingFormat, Result } from '@zxing/library'
 import { mapZXingFormat } from './scanner'
 import type { BarcodeFormat } from '../types'
 
 describe('scanner utilities', () => {
-  describe('mapZXingFormat', () => {
+  let warn: MockInstance<typeof console.warn>
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  describe('mapZXingFormat with ZXing results', () => {
+    // Result.getBarcodeFormat() is ZXing's numeric enum, not a name
+    const supported: Array<[ZXingFormat, BarcodeFormat]> = [
+      [ZXingFormat.QR_CODE, 'QR_CODE'],
+      [ZXingFormat.EAN_13, 'EAN_13'],
+      [ZXingFormat.EAN_8, 'EAN_8'],
+      [ZXingFormat.CODE_128, 'CODE_128'],
+      [ZXingFormat.CODE_39, 'CODE_39'],
+      [ZXingFormat.UPC_A, 'UPC_A'],
+      [ZXingFormat.UPC_E, 'UPC_E'],
+      [ZXingFormat.ITF, 'ITF'],
+      [ZXingFormat.CODABAR, 'CODABAR'],
+      [ZXingFormat.DATA_MATRIX, 'DATA_MATRIX'],
+      [ZXingFormat.AZTEC, 'AZTEC'],
+      [ZXingFormat.PDF_417, 'PDF_417'],
+      [ZXingFormat.CODE_93, 'CODE_93'],
+    ]
+
+    it('maps an EAN-13 scan to EAN_13', () => {
+      const result = new Result('5901234123457', new Uint8Array(0), 0, [], ZXingFormat.EAN_13, Date.now())
+      expect(mapZXingFormat(result.getBarcodeFormat())).toBe('EAN_13')
+    })
+
+    it.each(supported.map(([zxing, format]) => [ZXingFormat[zxing], zxing, format] as const))(
+      'maps ZXing %s to its format',
+      (_name, zxing, format) => {
+        expect(mapZXingFormat(zxing)).toBe(format)
+        expect(warn).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each([
+      ZXingFormat.MAXICODE,
+      ZXingFormat.RSS_14,
+      ZXingFormat.RSS_EXPANDED,
+      ZXingFormat.UPC_EAN_EXTENSION,
+      ZXingFormat.MICRO_QR_CODE,
+    ])('falls back to QR_CODE for ZXing format %i, logged', zxing => {
+      expect(mapZXingFormat(zxing)).toBe('QR_CODE')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(ZXingFormat[zxing]))
+    })
+
+    it('does not read the enum value as a name', () => {
+      // The 1.14 bug: `getBarcodeFormat().toString()` gave "7" for EAN-13
+      expect(mapZXingFormat(String(ZXingFormat.EAN_13))).toBe('QR_CODE')
+    })
+  })
+
+  describe('mapZXingFormat with names', () => {
     it('should map QR_CODE format', () => {
       expect(mapZXingFormat('QR_CODE')).toBe('QR_CODE')
     })
@@ -44,10 +103,22 @@ describe('scanner utilities', () => {
       expect(mapZXingFormat('DATA_MATRIX')).toBe('DATA_MATRIX')
     })
 
-    it('should return QR_CODE for unknown formats', () => {
+    it('should map AZTEC, PDF_417 and CODE_93 formats', () => {
+      expect(mapZXingFormat('AZTEC')).toBe('AZTEC')
+      expect(mapZXingFormat('PDF_417')).toBe('PDF_417')
+      expect(mapZXingFormat('CODE_93')).toBe('CODE_93')
+    })
+
+    it('should return QR_CODE for unknown formats, logged', () => {
       expect(mapZXingFormat('UNKNOWN_FORMAT')).toBe('QR_CODE')
       expect(mapZXingFormat('INVALID')).toBe('QR_CODE')
       expect(mapZXingFormat('')).toBe('QR_CODE')
+      expect(warn).toHaveBeenCalledTimes(3)
+    })
+
+    it('should not read inherited object keys as formats', () => {
+      expect(mapZXingFormat('toString')).toBe('QR_CODE')
+      expect(mapZXingFormat('constructor')).toBe('QR_CODE')
     })
 
     it('should handle all supported ZXing format names', () => {

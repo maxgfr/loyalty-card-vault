@@ -1,5 +1,5 @@
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
-import type { Result } from '@zxing/library'
+import { BarcodeFormat as ZXingBarcodeFormat, type Result } from '@zxing/library'
 import type { BarcodeFormat } from '../types'
 
 export class BarcodeScanner {
@@ -75,22 +75,36 @@ export class BarcodeScanner {
   }
 }
 
-export function mapZXingFormat(format: string): BarcodeFormat {
-  const formatMap: Record<string, BarcodeFormat> = {
-    'QR_CODE': 'QR_CODE',
-    'EAN_13': 'EAN_13',
-    'EAN_8': 'EAN_8',
-    'CODE_128': 'CODE_128',
-    'CODE_39': 'CODE_39',
-    'UPC_A': 'UPC_A',
-    'UPC_E': 'UPC_E',
-    'ITF': 'ITF',
-    'CODABAR': 'CODABAR',
-    'DATA_MATRIX': 'DATA_MATRIX',
-    'AZTEC': 'AZTEC',
-    'PDF_417': 'PDF_417',
-    'CODE_93': 'CODE_93',
-  }
+/** ZXing's `BarcodeFormat` (a numeric enum) to the app's format names */
+const ZXING_FORMATS: ReadonlyMap<ZXingBarcodeFormat, BarcodeFormat> = new Map([
+  [ZXingBarcodeFormat.QR_CODE, 'QR_CODE'],
+  [ZXingBarcodeFormat.EAN_13, 'EAN_13'],
+  [ZXingBarcodeFormat.EAN_8, 'EAN_8'],
+  [ZXingBarcodeFormat.CODE_128, 'CODE_128'],
+  [ZXingBarcodeFormat.CODE_39, 'CODE_39'],
+  [ZXingBarcodeFormat.UPC_A, 'UPC_A'],
+  [ZXingBarcodeFormat.UPC_E, 'UPC_E'],
+  [ZXingBarcodeFormat.ITF, 'ITF'],
+  [ZXingBarcodeFormat.CODABAR, 'CODABAR'],
+  [ZXingBarcodeFormat.DATA_MATRIX, 'DATA_MATRIX'],
+  [ZXingBarcodeFormat.AZTEC, 'AZTEC'],
+  [ZXingBarcodeFormat.PDF_417, 'PDF_417'],
+  [ZXingBarcodeFormat.CODE_93, 'CODE_93'],
+])
 
-  return formatMap[format] || 'QR_CODE'
+/** The same formats by name (ZXing's enum names are the app's) */
+const FORMAT_NAMES: ReadonlyMap<string, BarcodeFormat> = new Map(
+  [...ZXING_FORMATS.values()].map(format => [format, format])
+)
+
+/**
+ * The app's format for a barcode ZXing decoded: `result.getBarcodeFormat()` (the enum value) or a
+ * format name. A format the app cannot render (MaxiCode, RSS…) falls back to QR_CODE, logged.
+ */
+export function mapZXingFormat(format: ZXingBarcodeFormat | string): BarcodeFormat {
+  const mapped = typeof format === 'number' ? ZXING_FORMATS.get(format) : FORMAT_NAMES.get(format)
+  if (mapped) return mapped
+  const name = typeof format === 'number' ? (ZXingBarcodeFormat[format] ?? String(format)) : JSON.stringify(format)
+  console.warn(`Unsupported barcode format ${name}: saved as QR_CODE`)
+  return 'QR_CODE'
 }

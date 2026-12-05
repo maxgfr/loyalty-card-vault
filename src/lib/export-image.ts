@@ -1,5 +1,6 @@
 import type { LoyaltyCard } from '../types'
 import bwipjs from 'bwip-js'
+import { bwipBcid } from './barcode-render'
 
 /**
  * Export a loyalty card as a PNG image
@@ -53,7 +54,7 @@ export async function exportCardAsImage(card: LoyaltyCard): Promise<void> {
 
     // Generate barcode
     const barcodeCanvas = document.createElement('canvas')
-    const barcodeFormat = mapBarcodeFormat(card.barcodeFormat)
+    const barcodeFormat = bwipBcid(card.barcodeFormat, 'code128')
 
     try {
       bwipjs.toCanvas(barcodeCanvas, {
@@ -169,26 +170,4 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   }
   lines.push(currentLine)
   return lines
-}
-
-/**
- * Map our barcode format to bwip-js format
- */
-function mapBarcodeFormat(format: string): string {
-  const mapping: Record<string, string> = {
-    QR_CODE: 'qrcode',
-    EAN_13: 'ean13',
-    EAN_8: 'ean8',
-    CODE_128: 'code128',
-    CODE_39: 'code39',
-    UPC_A: 'upca',
-    UPC_E: 'upce',
-    ITF: 'interleaved2of5',
-    CODABAR: 'rationalizedCodabar',
-    DATA_MATRIX: 'datamatrix',
-    AZTEC: 'azteccode',
-    PDF_417: 'pdf417',
-    CODE_93: 'code93',
-  }
-  return mapping[format] || 'code128'
 }

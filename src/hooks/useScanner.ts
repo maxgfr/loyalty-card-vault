@@ -89,7 +89,7 @@ export function useScanner() {
         (result) => {
           const scanResult: ScanResult = {
             text: result.getText(),
-            format: mapZXingFormat(result.getBarcodeFormat().toString()),
+            format: mapZXingFormat(result.getBarcodeFormat()),
             timestamp: Date.now(),
           }
           setLastResult(scanResult)
