@@ -4,3 +4,7 @@ overrides:
   '@semantic-release/commit-analyzer': 13.0.1
   '@semantic-release/release-notes-generator': 14.1.1
   '@semantic-release/npm': 13.2.0
+  # Current patched glob releases; the two build tools use the synchronous API.
+  'workbox-build>glob': 14.0.7
+  'js-beautify>glob': 14.0.7
+  'minimatch@11.0.9': 11.0.10
