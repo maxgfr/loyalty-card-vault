@@ -1,3 +1,11 @@
+## [1.14.4](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.3...v1.14.4) (2026-12-06)
+
+### Bug Fixes
+
+* **ci:** pin PQBox policy at its merged main commit ([0d86662](https://github.com/maxgfr/loyalty-card-vault/commit/0d86662983802e31a840c5f3b5eb41c40d6dbe35))
+* **security:** align application cryptography with pqbox ([05daa90](https://github.com/maxgfr/loyalty-card-vault/commit/05daa9003dabb7560b6a514a7dbebeff288de412))
+* **security:** use patched glob in build tooling ([4ed982d](https://github.com/maxgfr/loyalty-card-vault/commit/4ed982d1a2af237be1e5e595176ecb518b16a2b9))
+
 ## [1.14.3](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.2...v1.14.3) (2026-12-05)
 
 ### Bug Fixes
