@@ -1,3 +1,5 @@
+minimumReleaseAgeExclude:
+  - pqbox@1.4.0
 # pnpm settings: read here by pnpm 10 and later (pnpm 11 ignores the "pnpm" field of package.json).
 overrides:
   # semantic-release 26 pulls beta plugins: the stable ones are forced
