@@ -1,3 +1,9 @@
+## [1.14.5](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.4...v1.14.5) (2026-12-07)
+
+### Bug Fixes
+
+* **deps:** update PQBox while preserving existing vaults ([62740ec](https://github.com/maxgfr/loyalty-card-vault/commit/62740ec2b173c2fa633e0300d87622de928cfb41))
+
 ## [1.14.4](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.3...v1.14.4) (2026-12-06)
 
 ### Bug Fixes
