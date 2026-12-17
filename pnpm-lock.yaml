@@ -17,8 +17,8 @@ importers:
   .:
     dependencies:
       '@zip.js/zip.js':
-        specifier: ^2.25.1
-        version: 2.25.1
+        specifier: ^2.27.0
+        version: 2.27.0
       '@zxing/browser':
         specifier: ^0.2.1
         version: 0.2.1(@zxing/library@0.23.0)
@@ -1456,8 +1456,8 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@zip.js/zip.js@2.25.1':
-    resolution: {integrity: sha512-/ZRBU5LNmnmj/4SGnvSmYe5UMavqeOg4MvfoMhAr0CRQGpRITwOJ8QD+9ppCIEkuzXJVDz0pIc8ZHCXoKCio1Q==}
+  '@zip.js/zip.js@2.27.0':
+    resolution: {integrity: sha512-l+MBRJNN6a4wt2sVc/8Hl9kh/RqI2N9XZ1YxjB9o9OoJR8dTQpLITZrxYWfBe3cTYAIPhhe7rGLtcv/0A02LPg==}
     engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
 
   '@zxing/browser@0.2.1':
@@ -5665,7 +5665,7 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@zip.js/zip.js@2.25.1': {}
+  '@zip.js/zip.js@2.27.0': {}
 
   '@zxing/browser@0.2.1(@zxing/library@0.23.0)':
     dependencies:
