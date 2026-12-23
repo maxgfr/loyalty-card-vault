@@ -1,3 +1,11 @@
+## [1.14.6](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.5...v1.14.6) (2026-12-23)
+
+### Bug Fixes
+
+* **deps:** update parse5 and date the advisories of the icon generator ([472e825](https://github.com/maxgfr/loyalty-card-vault/commit/472e825facb2bc163fc029913010d1aca8db4945))
+* **deps:** update pqbox to 1.4.2 ([2961040](https://github.com/maxgfr/loyalty-card-vault/commit/2961040d6e1e7205571501194a9de9d8da9988f4))
+* **deps:** update semver ([c09cfb7](https://github.com/maxgfr/loyalty-card-vault/commit/c09cfb7b118f1ad59213c0ae2d92b22bd004e422))
+
 ## [1.14.5](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.4...v1.14.5) (2026-12-07)
 
 ### Bug Fixes
