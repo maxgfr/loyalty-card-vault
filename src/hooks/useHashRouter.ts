@@ -1,13 +1,21 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { Route, BarcodeFormat } from '../types'
 
-/** Some messaging apps write a link's `=` as `%3D`. */
+/** What an address holds, as written before it was encoded: some messaging apps write a link's `=` as `%3D`. */
 function decoded(text: string): string {
   try {
     return decodeURIComponent(text)
   } catch {
     return text
   }
+}
+
+/**
+ * A card's id in an address. An imported card may have any id (`shop/2`, `50%`): it is encoded, and
+ * an address of an earlier version, where it was written as it is, still opens the same card.
+ */
+function cardIdIn(params: string[]): string {
+  return decoded(params.join('/'))
 }
 
 /**
@@ -30,7 +38,7 @@ function parseHash(hash: string): Route {
 
   switch (page) {
     case 'card':
-      return { page: 'card', cardId: params[0] || '' }
+      return { page: 'card', cardId: cardIdIn(params) }
     case 'scan':
       return { page: 'scan' }
     case 'add': {
@@ -39,7 +47,7 @@ function parseHash(hash: string): Route {
       return { page: 'add', barcodeData, barcodeFormat }
     }
     case 'edit':
-      return { page: 'edit', cardId: params[0] || '' }
+      return { page: 'edit', cardId: cardIdIn(params) }
     case 'settings':
       return { page: 'settings' }
     case 'setup':
@@ -59,7 +67,7 @@ function routeToHash(route: Route): string {
     case 'home':
       return '#/'
     case 'card':
-      return `#/card/${route.cardId}`
+      return `#/card/${encodeURIComponent(route.cardId)}`
     case 'scan':
       return '#/scan'
     case 'add': {
@@ -70,7 +78,7 @@ function routeToHash(route: Route): string {
       return query ? `#/add?${query}` : '#/add'
     }
     case 'edit':
-      return `#/edit/${route.cardId}`
+      return `#/edit/${encodeURIComponent(route.cardId)}`
     case 'settings':
       return '#/settings'
     case 'setup':
