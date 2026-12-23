@@ -786,6 +786,22 @@ describe('two tabs and the same card', () => {
     vi.resetModules()
   })
 
+  it('a card deleted in one tab is announced to the other, which no longer has it', async () => {
+    const a = await tab()
+    await a.createVaultWithoutLock()
+    await a.saveCard(card('gone', '111'))
+    await a.saveCard(card('kept', '222'))
+    const b = await tab()
+    expect(await b.getVaultState()).toBe('unlocked')
+    const changed = vi.fn()
+    const stop = b.onCardsChange(changed)
+
+    await a.deleteCard('gone')
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled())
+    expect((await b.getAllCards()).map(c => c.id)).toEqual(['kept'])
+    stop()
+  })
+
   it('a tab that only opened a card does not undo what the other one edited', async () => {
     const storage = await import('./storage')
     await storage.createVault('Secret123')

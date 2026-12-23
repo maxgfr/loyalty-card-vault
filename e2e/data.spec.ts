@@ -71,6 +71,31 @@ test('a card added or deleted in one tab shows so in the other', async ({ page, 
   await expect(other.locator('.card-item-wrapper')).toHaveCount(1)
   await addCard(page, 'Florist', '43')
   await expect(other.locator('.card-item-wrapper')).toHaveCount(2)
+
+  await page.click('.card-item-wrapper:has-text("Florist")')
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await page.click('.modal .btn--danger')
+  await expect(page.locator('.card-item-wrapper')).toHaveCount(1)
+  await expect(other.locator('.card-item-wrapper')).toHaveText('Bakery')
+})
+
+test('two tabs editing the same card keep what each one changed', async ({ page, context }) => {
+  await addCard(page, 'Bakery', '42')
+  const other = await context.newPage()
+  await other.goto('/')
+  await other.click('.card-item-wrapper')
+  await other.getByRole('button', { name: 'Edit' }).click()
+
+  await page.click('.card-item-wrapper')
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.locator('textarea').fill('PIN 1234')
+  await page.click('button[type="submit"]')
+  await expect(page.locator('.card-detail-notes-text')).toHaveText('PIN 1234')
+
+  await other.fill('input[placeholder*="Starbucks"]', 'My bakery')
+  await other.click('button[type="submit"]')
+  await expect(other.getByRole('heading', { level: 2, name: 'My bakery' })).toBeVisible()
+  await expect(other.locator('.card-detail-notes-text')).toHaveText('PIN 1234')
 })
 
 test('an edit the full storage refuses keeps what was typed', async ({ page }) => {
