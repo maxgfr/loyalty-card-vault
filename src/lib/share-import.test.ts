@@ -36,6 +36,14 @@ it('adds the cards of a link once, however often it is opened', async () => {
   expect(stored.every(c => c.lastUsedAt === undefined && c.updatedAt > 1)).toBe(true)
 })
 
+it('the same link imported in two tabs at once adds its cards once', async () => {
+  const cards = [shared('a', '111'), shared('b', '222')]
+  const results = await Promise.all([importSharedCards(cards), importSharedCards(cards)])
+  expect((await storage.getAllCards()).map(c => c.barcodeData).sort()).toEqual(['111', '222'])
+  expect(results.map(r => r.imported).sort()).toEqual([0, 2])
+  expect(results.map(r => r.skipped).sort()).toEqual([0, 2])
+})
+
 it('a write refused half way adds none of them', async () => {
   const put = FakeObjectStore.prototype.put
   let puts = 0

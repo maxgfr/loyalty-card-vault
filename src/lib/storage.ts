@@ -1934,6 +1934,39 @@ export async function importCardsRaw(cards: LoyaltyCard[]): Promise<ImportResult
   })
 }
 
+/** What makes two cards the same one for the till: their barcode. */
+function barcodeOf(card: LoyaltyCard): string {
+  return `${card.barcodeFormat}|${card.barcodeData}`
+}
+
+/**
+ * Stores the cards whose barcode the vault does not hold yet, sealed under the vault key, in one
+ * transaction. Decided on every card of the vault: one added meanwhile by another tab (the same
+ * link opened twice) makes it decide again.
+ * @throws VaultLockedError, VaultKeyChangedError (nothing is written then)
+ */
+export async function importNewBarcodes(cards: LoyaltyCard[]): Promise<ImportResult> {
+  const current = unlocked()
+  const result = await retryOnChange(async () => {
+    const snapshot = await readCards()
+    const seen = new Set<string>()
+    for (const [id, value] of snapshot.values) {
+      const stored = await readStoredCard(current.key, id, value)
+      if (stored) seen.add(barcodeOf(repairCard({ ...stored })))
+    }
+    const writes: Write[] = []
+    for (const card of cards) {
+      if (seen.has(barcodeOf(card))) continue
+      seen.add(barcodeOf(card))
+      writes.push({ store: CARDS_STORE, key: card.id, value: await sealCard(current.key, card) })
+    }
+    await writeForSession(current, writes, { cards: snapshot })
+    return { imported: writes.length, skipped: cards.length - writes.length }
+  })
+  announce(CARDS_CHANGED)
+  return result
+}
+
 /**
  * Update theme setting
  */
