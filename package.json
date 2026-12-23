@@ -17,7 +17,7 @@
     "pwa:generate": "pwa-asset-generator public/logo.svg public/icons --type png --background-color=#6366f1"
   },
   "dependencies": {
-    "@zip.js/zip.js": "^2.25.1",
+    "@zip.js/zip.js": "^2.27.0",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "bwip-js": "^4.11.4",
