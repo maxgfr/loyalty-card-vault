@@ -1,3 +1,11 @@
+## [1.14.8](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.7...v1.14.8) (2026-12-23)
+
+### Bug Fixes
+
+* do not blame a card's number when it is the drawing that fails ([1b4f865](https://github.com/maxgfr/loyalty-card-vault/commit/1b4f865f856179c8b669279c6d81a741e82e8e7b))
+* keep cards edited in another tab, and say when something is not saved ([20a5743](https://github.com/maxgfr/loyalty-card-vault/commit/20a5743c8913d00a604a1d4a3bf9107650a000dc))
+* keep the Copy button of the share link inside the dialog on a phone ([37af86b](https://github.com/maxgfr/loyalty-card-vault/commit/37af86b5ebb587121abf83e3ed581d30af334015))
+
 ## [1.14.7](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.6...v1.14.7) (2026-12-23)
 
 ### Bug Fixes
