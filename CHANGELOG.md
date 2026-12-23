@@ -1,3 +1,9 @@
+## [1.17.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.0...v1.17.1) (2026-12-23)
+
+### Bug Fixes
+
+* open a vault copied from the former address with its passkey ([00777ec](https://github.com/maxgfr/loyalty-card-vault/commit/00777ec8e914210dc4304e6030b31a07c4e00a8f))
+
 ## [1.17.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.16.1...v1.17.0) (2026-12-23)
 
 ### Features
