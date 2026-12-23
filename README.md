@@ -2,6 +2,8 @@
 
 A secure Progressive Web App (PWA) for managing loyalty cards with barcode scanning and encrypted URL sharing.
 
+**→ [loyalty-card-vault.maxgfr.fr](https://loyalty-card-vault.maxgfr.fr/)**
+
 ![PWA](https://img.shields.io/badge/PWA-Ready-brightgreen)
 ![React 19](https://img.shields.io/badge/React-19-blue)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)

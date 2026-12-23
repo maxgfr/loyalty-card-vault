@@ -933,7 +933,8 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
         {/* Version info */}
         <div className="settings-version">
           <p className="settings-version-text">
-            Version {APP_VERSION}
+            Version {APP_VERSION} ·{' '}
+            <a href="/about/" target="_blank" rel="noreferrer">About</a>
           </p>
         </div>
       </div>

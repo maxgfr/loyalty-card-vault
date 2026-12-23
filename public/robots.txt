@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://loyalty-card-vault.maxgfr.fr/sitemap.xml

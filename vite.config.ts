@@ -90,8 +90,9 @@ export default defineConfig({
         // wasm: zip.js's module (encrypted Catima exports), served by the app under its CSP, offline too
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,wasm}'],
         // move.html copies the data of the former address: it always comes from the network
-        globIgnores: ['move.html'],
-        navigateFallbackDenylist: [/^\/move\.html/],
+        // and so do the pages and the picture made for search engines
+        globIgnores: ['move.html', 'about/**', 'og.png'],
+        navigateFallbackDenylist: [/^\/(?:move\.html|about(?:\/|$)|robots\.txt|sitemap\.xml|og\.png)/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

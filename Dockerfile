@@ -54,6 +54,12 @@ server {
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     }
 
+    # The about pages are plain HTML and carry a stricter policy of their own, in a <meta> tag.
+    location ^~ /about/ {
+        try_files \$uri \$uri/ =404;
+        add_header Cache-Control "public, must-revalidate, proxy-revalidate";
+    }
+
     # SPA fallback - serve index.html for all routes
     location / {
         try_files \$uri \$uri/ /index.html;
