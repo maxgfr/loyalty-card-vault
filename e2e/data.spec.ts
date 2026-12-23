@@ -228,6 +228,26 @@ test('sharing more cards than a QR code holds says so, the link still works', as
   await expect(page.locator('.share-url-modal-url-input')).toHaveValue(/#share\//)
 })
 
+test('on a phone, the Copy buttons are whole inside the share dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await addCard(page, 'Bakery', '42')
+  await goTo(page, '/settings')
+  await page.click('button:has-text("Share All Cards")')
+  const dialog = page.getByRole('dialog', { name: 'Share Cards' })
+  const copies = dialog.getByRole('button', { name: /^(✓ Copied|Copy)$/ })
+  const inside = async () => {
+    const box = await dialog.boundingBox()
+    const buttons = await Promise.all((await copies.all()).map(b => b.boundingBox()))
+    return buttons.map(b => !!b && !!box && b.x >= box.x && b.x + b.width <= box.x + box.width)
+  }
+  await expect.poll(inside).toEqual([true, true])
+  await expect(page.locator('.share-url-modal-url-input')).toBeVisible()
+  // Its longer text once tapped fits too
+  await copies.nth(1).click()
+  await expect(copies.nth(1)).toHaveText('✓ Copied')
+  expect(await inside()).toEqual([true, true])
+})
+
 test('fields have names, a dialog holds the keyboard, a card flips with it', async ({ page }) => {
   await addCard(page, 'Bakery', '42')
   await goTo(page, '/add')

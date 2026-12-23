@@ -54,6 +54,16 @@
   align-items: stretch;
 }
 
+/* The field gives way, not the Copy button: on a phone the dialog cut it off */
+.share-url-modal-url .input-wrapper {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-url-modal-url .btn {
+  flex-shrink: 0;
+}
+
 .share-url-modal-url-input {
   font-family: 'SF Mono', 'Monaco', 'Cascadia Code', 'Roboto Mono', monospace;
   /* Under 16 px, iOS zooms the page on focus */
