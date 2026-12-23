@@ -234,6 +234,7 @@
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
+  gap: var(--space-md);
 }
 
 .card-detail-card-meta {
@@ -324,6 +325,14 @@
 .card-detail-flip-hint--top {
   top: var(--space-sm);
   bottom: auto;
+}
+
+/* On the front, in the flow: the header has no room for it on a phone */
+.card-detail-flip-hint--footer {
+  position: static;
+  transform: none;
+  flex-shrink: 0;
+  padding: 0;
 }
 
 @keyframes flipHintPulse {

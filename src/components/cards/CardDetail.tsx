@@ -97,15 +97,6 @@ export function CardDetail({ card, onBack, onEdit, onDelete }: CardDetailProps) 
               <div className="card-detail-card-gradient" />
               <div className="card-detail-card-shine" />
 
-              {/* The tap is the card's; this makes the keyboard able to do it */}
-              <button
-                type="button"
-                className="card-detail-flip-hint card-detail-flip-hint--top"
-                tabIndex={isFlipped ? -1 : 0}
-              >
-                Tap to flip
-              </button>
-
               {/* Chip */}
               <div className="card-detail-chip">
                 <div className="card-detail-chip-line" />
@@ -146,6 +137,14 @@ export function CardDetail({ card, onBack, onEdit, onDelete }: CardDetailProps) 
                       </div>
                     )}
                   </div>
+                  {/* The tap is the card's; this makes the keyboard able to do it */}
+                  <button
+                    type="button"
+                    className="card-detail-flip-hint card-detail-flip-hint--footer"
+                    tabIndex={isFlipped ? -1 : 0}
+                  >
+                    Tap to flip
+                  </button>
                 </div>
               </div>
             </div>

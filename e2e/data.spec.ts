@@ -273,6 +273,26 @@ test('on a phone, the Copy buttons are whole inside the share dialog', async ({ 
   expect(await inside()).toEqual([true, true])
 })
 
+for (const width of [390, 360, 320]) {
+  test(`on a phone ${width} px wide, nothing covers the texts on the front of a card`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 740 })
+    await addCard(page, 'Bakery', '42')
+    await page.click('.card-item-wrapper')
+    await page.locator('.card-detail-card-back').getByRole('button', { name: 'Tap to flip' }).press('Enter')
+    const front = page.locator('.card-detail-card-front')
+    const hint = front.getByRole('button', { name: 'Tap to flip' })
+    // Once the card has finished turning
+    await expect(hint).toBeInViewport({ ratio: 1 })
+    const covered = async () => {
+      const a = await hint.boundingBox()
+      const others = await front.locator('.card-detail-type, .card-detail-logo, .card-detail-card-name, .card-detail-meta-item').all()
+      const boxes = await Promise.all(others.map(o => o.boundingBox()))
+      return boxes.filter(b => !a || !b || (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)).length
+    }
+    await expect.poll(covered).toBe(0)
+  })
+}
+
 test('fields have names, a dialog holds the keyboard, a card flips with it', async ({ page }) => {
   await addCard(page, 'Bakery', '42')
   await goTo(page, '/add')
