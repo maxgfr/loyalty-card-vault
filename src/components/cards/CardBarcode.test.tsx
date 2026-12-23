@@ -73,10 +73,19 @@ describe('CardBarcode', () => {
 
   it('says when the number cannot be drawn, instead of showing nothing', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    toCanvas.mockImplementationOnce(() => {
-      throw new Error('bwipp.ean13badCheckDigit')
-    })
+    // The real encoder's refusal: the last digit is not the check digit of the others
+    toCanvas.mockImplementationOnce((_canvas, options) => bwipjs.toSVG(options))
     render(<CardBarcode data="4006381333932" format="EAN_13" />)
     expect(screen.getByRole('alert')).toHaveTextContent(/cannot be drawn as EAN 13/)
+  })
+
+  it('does not blame the number when it is the drawing that is not available', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    toCanvas.mockImplementationOnce(() => {
+      throw new TypeError('toCanvas is not a function')
+    })
+    render(<CardBarcode data="123456" format="QR_CODE" />)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/Nothing is wrong with the card/)
   })
 })

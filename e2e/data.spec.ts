@@ -223,7 +223,7 @@ test('sharing more cards than a QR code holds says so, the link still works', as
   for (let i = 0; i < 9; i++) await addCard(page, `Shop number ${i}`, `MEMBER-${i}-0123456789`)
   await goTo(page, '/settings')
   await page.click('button:has-text("Share All Cards")')
-  await expect(page.getByTestId('no-qr')).toBeVisible()
+  await expect(page.getByTestId('no-qr')).toContainText('too many cards')
   await expect(page.locator('.share-url-modal-qr-canvas')).toBeHidden()
   await expect(page.locator('.share-url-modal-url-input')).toHaveValue(/#share\//)
 })

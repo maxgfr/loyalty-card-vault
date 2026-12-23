@@ -15,7 +15,7 @@ interface ShareURLModalProps {
 export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalProps) {
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [copiedPassword, setCopiedPassword] = useState(false)
-  const [qrFailed, setQrFailed] = useState(false)
+  const [qrFailure, setQrFailure] = useState<'too-long' | 'drawing' | null>(null)
   const qrCanvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -28,11 +28,11 @@ export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalP
           light: '#FFFFFF',
         },
       }).then(
-        () => setQrFailed(false),
+        () => setQrFailure(null),
         // A QR code holds about 2,300 characters: a link with many cards is longer
         (err) => {
           console.warn('No QR code for this link:', err)
-          setQrFailed(true)
+          setQrFailure(/too big/.test(String(err)) ? 'too-long' : 'drawing')
         }
       )
     }
@@ -128,12 +128,14 @@ export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalP
           </div>
         </div>
 
-        {qrFailed && (
+        {qrFailure && (
           <p className="share-url-modal-description" role="status" data-testid="no-qr">
-            This link holds too many cards for a QR code. Send the link itself, or share fewer cards at a time.
+            {qrFailure === 'too-long'
+              ? 'This link holds too many cards for a QR code. Send the link itself, or share fewer cards at a time.'
+              : 'The QR code could not be drawn on this device. Send the link itself.'}
           </p>
         )}
-        <div className="share-url-modal-qr" hidden={qrFailed}>
+        <div className="share-url-modal-qr" hidden={qrFailure !== null}>
           <span className="share-url-modal-label">QR Code</span>
           <div className="share-url-modal-qr-container">
             <canvas ref={qrCanvasRef} className="share-url-modal-qr-canvas" role="img" aria-label="QR code of the link" />

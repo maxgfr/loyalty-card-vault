@@ -107,6 +107,8 @@ describe('CardList', () => {
   })
 
   it('finds a card whatever the accents, and with the space a phone keyboard adds', () => {
+    // The tag a test before this one selected is remembered, and would filter the card out
+    localStorage.clear()
     const cards = [{ ...mockCards[0], name: 'Café Crème', storeName: undefined }, mockCards[1]]
     render(<CardList cards={cards} onCardClick={mockOnCardClick} />)
     fireEvent.change(screen.getByPlaceholderText('Search cards...'), { target: { value: 'cafe creme ' } })

@@ -114,11 +114,14 @@ export async function exportCardAsImage(card: LoyaltyCard): Promise<void> {
   }
 }
 
-/** The card's barcode, at the largest scale that fits (the smallest when none does); null if it cannot be drawn. */
+/**
+ * The card's barcode, at the largest scale that fits, never under two pixels a bar: finer, a scanner
+ * no longer reads it from a screen. Null if it cannot be drawn.
+ */
 function drawBarcode(card: LoyaltyCard, maxWidth: number, maxHeight: number): HTMLCanvasElement | null {
   const canvas = document.createElement('canvas')
   try {
-    for (const scale of [3, 2, 1]) {
+    for (const scale of [3, 2]) {
       bwipjs.toCanvas(canvas, {
         bcid: bwipBcid(card.barcodeFormat, 'code128'),
         text: card.barcodeData,
