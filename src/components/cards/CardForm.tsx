@@ -34,6 +34,9 @@ function withoutGroups(typed: string): string {
   return /^\d{8,}$/.test(digits) ? digits : typed
 }
 
+/** Formats that hold digits only, or have no use for a space; the others hold any text as it is. */
+const FORMATS_WITHOUT_SPACES: BarcodeFormat[] = ['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'ITF', 'CODABAR']
+
 const BARCODE_FORMATS: BarcodeFormat[] = [
   'QR_CODE',
   'EAN_13',
@@ -74,6 +77,10 @@ export function CardForm({ initialData, isNew = !initialData, onSubmit, onCancel
   const [formatChosen, setFormatChosen] = useState(Boolean(initialData))
   const [colorChosen, setColorChosen] = useState(!isNew)
   const [isSaving, setIsSaving] = useState(false)
+
+  // In a text format chosen by hand, a space may be part of the code: what is typed stays as it is
+  const typedAs = (typed: string, format: BarcodeFormat, chosen: boolean): string =>
+    initialData || (chosen && !FORMATS_WITHOUT_SPACES.includes(format)) ? typed : withoutGroups(typed)
 
   // Auto-detect barcode format
   useEffect(() => {
@@ -265,7 +272,7 @@ export function CardForm({ initialData, isNew = !initialData, onSubmit, onCancel
         label="Barcode Data"
         value={formData.barcodeData}
         onChange={(e) =>
-          setFormData({ ...formData, barcodeData: initialData ? e.target.value : withoutGroups(e.target.value) })
+          setFormData({ ...formData, barcodeData: typedAs(e.target.value, formData.barcodeFormat, formatChosen) })
         }
         error={errors.barcodeData}
         fullWidth
@@ -280,7 +287,12 @@ export function CardForm({ initialData, isNew = !initialData, onSubmit, onCancel
           value={formData.barcodeFormat}
           onChange={(e) => {
             setFormatChosen(true)
-            setFormData({ ...formData, barcodeFormat: e.target.value as BarcodeFormat })
+            const barcodeFormat = e.target.value as BarcodeFormat
+            setFormData({
+              ...formData,
+              barcodeFormat,
+              barcodeData: typedAs(formData.barcodeData, barcodeFormat, true),
+            })
           }}
         >
           {BARCODE_FORMATS.map(format => (
