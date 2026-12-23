@@ -159,14 +159,30 @@ function resolveFormat(type: string, data: string): BarcodeFormat {
   return isValidBarcode(data, 'CODE_128') ? 'CODE_128' : 'QR_CODE'
 }
 
+const HOUR = 3_600_000
+
+/**
+ * The calendar day a Catima date stands for (its export does not say in which time zone it was
+ * chosen). Catima's date picker gives midnight UTC of that day; its earlier versions kept midnight
+ * where the phone was, or noon by mistake for some dates.
+ */
 function formatDate(value: string): string | null {
   const ms = Number(value)
   if (!value.trim() || !Number.isFinite(ms) || ms <= 0) return null
-  // Catima keeps midnight of the chosen day where the phone was: read here, not in UTC, which is
-  // the day before east of Greenwich
   const date = new Date(ms)
   if (Number.isNaN(date.getTime())) return null
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+  const isMidnightUTC = ms % (24 * HOUR) === 0
+  // An earlier version, on a phone in the time zone of this device
+  const isRoundHere = date.getHours() % 12 === 0 && date.getMinutes() === 0 && date.getSeconds() === 0
+  let day: number[]
+  if (!isMidnightUTC && isRoundHere) {
+    day = [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+  } else {
+    // An earlier version in another time zone: the nearest midnight, for zones from UTC-10 to UTC+13
+    const near = new Date(isMidnightUTC ? ms : ms + 13 * HOUR)
+    day = [near.getUTCFullYear(), near.getUTCMonth() + 1, near.getUTCDate()]
+  }
+  return day.map(n => String(n).padStart(2, '0')).join('-')
 }
 
 /**

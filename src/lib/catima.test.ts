@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ZipWriter, Uint8ArrayWriter, Uint8ArrayReader } from '@zip.js/zip.js'
 import {
   parseCSV,
@@ -122,8 +122,38 @@ describe('catima', () => {
       expect(cards[0]).toMatchObject({ name: 'Shop', barcodeData: '12345678', barcodeFormat: 'EAN_8' })
     })
 
-    it('keeps the day a card expires on, whatever the time zone', () => {
-      // Catima writes midnight of that day where the phone is
+    describe('a date read in another time zone than the one it was chosen in', () => {
+      const ownTZ = process.env.TZ
+      afterEach(() => {
+        if (ownTZ === undefined) delete process.env.TZ
+        else process.env.TZ = ownTZ
+      })
+
+      const ZONES = ['America/New_York', 'Pacific/Honolulu', 'UTC', 'Europe/Paris', 'Asia/Kolkata', 'Pacific/Auckland']
+      const expiresIn = (zone: string, expiry: number) => {
+        process.env.TZ = zone
+        // The zone is really the one asked for: noon UTC on 1 July is another hour in each
+        const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: zone }).format(Date.UTC(2027, 6, 1, 12)))
+        expect(new Date(Date.UTC(2027, 6, 1, 12)).getHours()).toBe(hour)
+        return parseCatimaCSV(`${CARDS_HEADER}\n1,Gym,,,${expiry},,,42,,CODE_128,,,0,0,0\n`)[0].notes
+      }
+
+      it.each(ZONES)('midnight UTC, as Catima writes it, read in %s', zone => {
+        expect(expiresIn(zone, Date.UTC(2026, 0, 1))).toBe('Expires: 2026-01-01')
+        expect(expiresIn(zone, Date.UTC(2027, 6, 1))).toBe('Expires: 2027-07-01')
+      })
+
+      // Noon in Honolulu is midnight in Paris: read as the noon some versions wrote there
+      const OLD_ZONES = ZONES.filter(zone => zone !== 'Pacific/Honolulu')
+      it.each(OLD_ZONES)('midnight in Paris, New York or Tokyo, as earlier versions wrote it, read in %s', zone => {
+        for (const offset of [2, -4, 9]) {
+          expect(expiresIn(zone, Date.UTC(2027, 6, 1, -offset))).toBe('Expires: 2027-07-01')
+        }
+      })
+    })
+
+    it('keeps the day a card expires on when it is read where it was chosen', () => {
+      // Earlier versions of Catima wrote midnight of that day where the phone is
       const expiry = new Date(2027, 6, 1).getTime()
       const [card] = parseCatimaCSV(`${CARDS_HEADER}\n1,Gym,,,${expiry},,,42,,CODE_128,,,0,0,0\n`)
       expect(card.notes).toBe('Expires: 2027-07-01')
