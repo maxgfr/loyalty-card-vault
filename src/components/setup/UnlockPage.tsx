@@ -4,7 +4,7 @@ import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { EraseConfirm } from '../ui/EraseConfirm'
-import { CHECK_THE_FILE, isEraseConfirmed } from '../ui/eraseConfirmation'
+import { CHECK_THE_FILE, copySkippedMessage, isEraseConfirmed } from '../ui/eraseConfirmation'
 import {
   clearAllData,
   exportEncryptedCopy,
@@ -432,9 +432,7 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
         )}
         {copyStarted && copySkipped > 0 && (
           <p className="setup-error" role="alert" data-testid="encrypted-copy-skipped">
-            {copySkipped === 1
-              ? '1 record could not be put in the copy: erasing deletes it for good.'
-              : `${copySkipped} records could not be put in the copy: erasing deletes them for good.`}
+            {copySkippedMessage(copySkipped)}
           </p>
         )}
         <EraseConfirm

@@ -1732,6 +1732,55 @@ async function readStoredCard(key: Key, id: string, value: unknown): Promise<Loy
   return isPlainCard(stored) ? stored : null
 }
 
+/** The cards store as this vault reads it. */
+interface CardsRead {
+  cards: LoyaltyCard[]
+  /** Among `cards`, those still stored in clear */
+  strays: LoyaltyCard[]
+  /** Records that are kept but cannot be read: no list and no backup has them */
+  unreadable: number
+}
+
+async function readAllCards(key: Key): Promise<CardsRead> {
+  const db = await initDB()
+  const ids = await db.getAllKeys(CARDS_STORE)
+  const cards: LoyaltyCard[] = []
+  const strays: LoyaltyCard[] = []
+  let unreadable = 0
+
+  for (const id of ids) {
+    const value = await db.get(CARDS_STORE, id)
+    if (!value) continue
+    if (isSealed(value)) {
+      const card = await readStoredCard(key, String(id), value)
+      if (card) {
+        cards.push(repairCard({ ...card }))
+      } else {
+        // Tampered with, or moved from another id: never shown, left for a backup to recover.
+        console.error(`Card ${id} could not be decrypted`)
+        unreadable++
+      }
+    } else if (isPlainCard(value)) {
+      // Written in clear by an older version still open in another tab: `getAllCards` seals it.
+      cards.push(repairCard({ ...value }))
+      strays.push(value)
+    } else {
+      // A payload sealed under another password by an early version cannot be opened: left as is.
+      unreadable++
+    }
+  }
+  return { cards, strays, unreadable }
+}
+
+/**
+ * How many records of the cards store this version cannot read. They are kept, but nothing shows
+ * them and a backup leaves them out: to be said before anything is erased.
+ * @throws VaultLockedError
+ */
+export async function countUnreadableCards(): Promise<number> {
+  return (await readAllCards(unlocked().key)).unreadable
+}
+
 /**
  * Get all loyalty cards (most recently used first)
  * @throws VaultLockedError
@@ -1739,27 +1788,7 @@ async function readStoredCard(key: Key, id: string, value: unknown): Promise<Loy
 export async function getAllCards(): Promise<LoyaltyCard[]> {
   const { key } = unlocked()
   try {
-    const db = await initDB()
-    const ids = await db.getAllKeys(CARDS_STORE)
-    const cards: LoyaltyCard[] = []
-    const strays: LoyaltyCard[] = []
-
-    for (const id of ids) {
-      const value = await db.get(CARDS_STORE, id)
-      if (!value) continue
-      if (isSealed(value)) {
-        const card = await readStoredCard(key, String(id), value)
-        if (card) cards.push(repairCard({ ...card }))
-        // Tampered with, or moved from another id: never shown, left for a backup to recover.
-        else console.error(`Card ${id} could not be decrypted`)
-      } else if (isPlainCard(value)) {
-        // Written in clear by an older version still open in another tab: seal it now.
-        cards.push(repairCard({ ...value }))
-        strays.push(value)
-      }
-      // A payload sealed under another password by an early version cannot be opened: left as is.
-    }
-
+    const { cards, strays } = await readAllCards(key)
     for (const card of strays) await saveCard(card)
 
     return sortByRecentUse(cards)

@@ -11,6 +11,8 @@ import {
   getSettings,
   updateTheme,
   clearAllData,
+  countUnreadableCards,
+  exportEncryptedCopy,
   getAllCards,
   disablePasskeyUnlock,
   enablePasskeyUnlock,
@@ -30,7 +32,7 @@ import { APP_VERSION } from '../../lib/version'
 import { resetSiteData } from '../../lib/site-reset'
 import { updateApp } from '../../lib/app-update'
 import { EraseConfirm } from '../ui/EraseConfirm'
-import { CHECK_THE_FILE, isEraseConfirmed } from '../ui/eraseConfirmation'
+import { CHECK_THE_FILE, copySkippedMessage, isEraseConfirmed, unreadableMessage } from '../ui/eraseConfirmation'
 import type { AppSettings } from '../../types'
 import './SettingsPage.css'
 
@@ -59,6 +61,8 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   const [isResetting, setIsResetting] = useState(false)
   const [resetConfirmation, setResetConfirmation] = useState('')
   const [fileChecked, setFileChecked] = useState(false)
+  /** Records no backup can hold, counted when the reset dialog opens and at each export */
+  const [unreadableCount, setUnreadableCount] = useState(0)
   const [isUpdating, setIsUpdating] = useState(false)
   const [openHelpSection, setOpenHelpSection] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -269,11 +273,17 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     // Ticked before this download: it says nothing about this file
     setFileChecked(false)
     const blob = await exportBackup(password)
+    const unreadable = await countUnreadableCards()
     downloadBackup(blob)
+    setUnreadableCount(unreadable)
     const lastBackupAt = Date.now()
     setSettings(prev => (prev ? { ...prev, lastBackupAt } : prev))
     saveLastBackup(lastBackupAt).catch(err => console.error('Failed to remember the date of the backup:', err))
-    setMessage({ type: 'success', text: `Backup download started. ${CHECK_THE_FILE}` })
+    setMessage(
+      unreadable
+        ? { type: 'error', text: `Backup download started, but it is not complete. ${unreadableMessage(unreadable)}` }
+        : { type: 'success', text: `Backup download started. ${CHECK_THE_FILE}` }
+    )
   }
 
   const handleExport = async () => {
@@ -421,10 +431,34 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     await runCatimaImport(catimaFile, catimaPassword)
   }
 
+  const openResetModal = () => {
+    setShowResetModal(true)
+    countUnreadableCards().then(setUnreadableCount, err => {
+      console.error('Failed to check the cards:', err)
+      setMessage({ type: 'error', text: 'Your cards could not all be read: a backup may not hold every one of them.' })
+    })
+  }
+
   const closeResetModal = () => {
     setShowResetModal(false)
     setResetConfirmation('')
     setFileChecked(false)
+  }
+
+  /** The records as they are stored, also those no backup can hold */
+  const handleSaveCopy = async () => {
+    setFileChecked(false)
+    try {
+      const { blob, skipped } = await exportEncryptedCopy()
+      downloadBackup(blob, `loyalty-cards-encrypted-copy-${Date.now()}.json`)
+      setMessage(
+        skipped
+          ? { type: 'error', text: `Encrypted copy download started. ${copySkippedMessage(skipped)}` }
+          : { type: 'success', text: `Encrypted copy download started. ${CHECK_THE_FILE}` }
+      )
+    } catch {
+      setMessage({ type: 'error', text: 'Could not save the encrypted copy. Please try again.' })
+    }
   }
 
   const handleReset = async () => {
@@ -728,7 +762,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           </p>
           <Button
             variant="danger"
-            onClick={() => setShowResetModal(true)}
+            onClick={openResetModal}
             fullWidth
           >
             Reset All Data
@@ -932,6 +966,25 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
         <Button variant="secondary" fullWidth onClick={handleExport} disabled={isResetting} data-testid="reset-backup">
           Export a Backup First
         </Button>
+        {unreadableCount > 0 && (
+          <>
+            <p className="form-error" role="alert" data-testid="reset-unreadable">
+              {unreadableMessage(unreadableCount)}
+              {noLock ? '' : ' An encrypted copy holds the records as they are stored: it can be restored when setting up the app, and opens with your password or passkey.'}
+            </p>
+            {!noLock && (
+              <Button
+                variant="secondary"
+                fullWidth
+                onClick={handleSaveCopy}
+                disabled={isResetting}
+                data-testid="reset-encrypted-copy"
+              >
+                Save an Encrypted Copy
+              </Button>
+            )}
+          </>
+        )}
         {messageBlock}
         <EraseConfirm
           value={resetConfirmation}

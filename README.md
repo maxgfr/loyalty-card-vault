@@ -41,7 +41,7 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 - **Last Backup**: Settings says when the download of the last one was started on this device. A web page is not told whether a download was saved: check that you have the file
 - **Import Backup**: Restore a backup; one exported from another vault asks for the password it was exported with. Unencrypted backups from earlier versions still import. A card edited on this device since the backup was made is kept, not overwritten (the import says how many)
 - **Theme Switcher**: Light / Dark / Auto theme options
-- **Reset Data**: Complete data reset, only after typing `ERASE` and ticking that the file with your cards was checked (or is not needed), with a backup offered first. On the unlock screen (a forgotten password, a lost passkey), an encrypted copy of the vault is offered before erasing: "Restore an Encrypted Copy" at setup puts it back as it was, and it opens with its password or passkey
+- **Reset Data**: Complete data reset, only after typing `ERASE` and ticking that the file with your cards was checked (or is not needed), with a backup offered first. Records that this version cannot read are counted there: a backup leaves them out, an encrypted copy holds them. On the unlock screen (a forgotten password, a lost passkey), an encrypted copy of the vault is offered before erasing: "Restore an Encrypted Copy" at setup puts it back as it was, and it opens with its password or passkey
 
 ### 🖼️ Export
 - **Export as Image**: Save card as PNG image

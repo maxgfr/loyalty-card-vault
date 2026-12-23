@@ -758,6 +758,28 @@ describe('an encrypted copy of a vault with records of earlier versions', () => 
   })
 })
 
+describe('records a backup cannot hold', () => {
+  it('are counted: a card sealed under another key, moved to another id, or of an unknown form', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await storage.createVault('Secret123')
+    await storage.saveCard(card('kept', '111'))
+    expect(await storage.countUnreadableCards()).toBe(0)
+
+    const moved = await rawCard('kept')
+    const db = await openRaw()
+    await db.put('cards', moved, 'moved')
+    await db.put('cards', { iv: 'aXY=', data: 'ZGF0YQ==', salt: 'c2FsdA==' }, 'early')
+    db.close()
+    expect(await storage.countUnreadableCards()).toBe(2)
+    // Still none of them in what a backup holds, and none is touched
+    expect((await storage.getAllCards()).map(c => c.id)).toEqual(['kept'])
+    expect(await rawCard('early')).toEqual({ iv: 'aXY=', data: 'ZGF0YQ==', salt: 'c2FsdA==' })
+
+    await storage.lockVault()
+    await expect(storage.countUnreadableCards()).rejects.toBeInstanceOf(storage.VaultLockedError)
+  })
+})
+
 describe('two tabs and the same card', () => {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory()
