@@ -30,6 +30,7 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 - **Visual Cards**: Beautiful card UI with customizable colors
 - **Tags & Search**: Organize with tags and search by name/store
 - **Flip Cards**: Front shows card info, back shows barcode
+- **Screen Stays On**: While a barcode is shown, the screen does not dim or turn off, for three minutes (where the browser allows it)
 - **Reopens Your Last Card**: The card that was open when you closed the app opens again on the next launch (the list, if that was what you had open)
 
 ### 📤 Encrypted URL Sharing

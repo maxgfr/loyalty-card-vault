@@ -52,6 +52,7 @@ Feature-based structure under `src/components/`:
 - `useCards(unlocked)` - CRUD operations for cards; empty while the vault is locked. `App` holds the vault state (`none` / `locked` / `unlocked`) from `getVaultState()`
 - `useHashRouter()` - Hash-based routing
 - `useScanner()` - Barcode scanning with camera
+- `useScreenAwake(active)` - Screen wake lock while a barcode is shown, three minutes at most
 - All state updates use immutable patterns (spread operators, no mutation)
 
 ### Storage Layer (`src/lib/storage.ts`)

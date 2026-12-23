@@ -4,6 +4,7 @@ import { Header } from '../layout/Header'
 import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { CardBarcode } from './CardBarcode'
+import { useScreenAwake } from '../../hooks/useScreenAwake'
 import { ShareURLModal } from '../share/ShareURLModal'
 import { exportCardAsImage } from '../../lib/export-image'
 import { createShareURL } from '../../lib/share-url'
@@ -22,6 +23,8 @@ export function CardDetail({ card, onBack, onEdit, onDelete }: CardDetailProps) 
   // Start on the barcode side: showing it at checkout is the main reason to open a card
   const [isFlipped, setIsFlipped] = useState(true)
   const [shareUrl, setShareUrl] = useState<{ url: string; password: string } | null>(null)
+
+  useScreenAwake(isFlipped)
 
   // The list may have been scrolled far down: bring the barcode into view
   useEffect(() => {
