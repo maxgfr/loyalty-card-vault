@@ -71,7 +71,7 @@
   border: none;
   background: none;
   outline: none;
-  font-size: 0.875rem;
+  font-size: 1rem;
   color: var(--color-text);
   padding: var(--space-xs) 0;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import bwipjs, { type RenderOptions } from 'bwip-js'
 import { BarcodeFormat as ZXingFormat, Result } from '@zxing/library'
 import { CardBarcode } from './CardBarcode'
@@ -69,5 +69,14 @@ describe('CardBarcode', () => {
   it('draws a QR code for a format outside the list', () => {
     const options = renderedOptions('hello', 'MAXICODE' as BarcodeFormat)
     expect(options.bcid).toBe('qrcode')
+  })
+
+  it('says when the number cannot be drawn, instead of showing nothing', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    toCanvas.mockImplementationOnce(() => {
+      throw new Error('bwipp.ean13badCheckDigit')
+    })
+    render(<CardBarcode data="4006381333932" format="EAN_13" />)
+    expect(screen.getByRole('alert')).toHaveTextContent(/cannot be drawn as EAN 13/)
   })
 })

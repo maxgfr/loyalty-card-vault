@@ -757,3 +757,23 @@ describe('an encrypted copy of a vault with records of earlier versions', () => 
     expect((await storage.exportEncryptedCopy()).skipped).toBe(0)
   })
 })
+
+describe('two tabs and the same card', () => {
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory()
+    vi.resetModules()
+  })
+
+  it('a tab that only opened a card does not undo what the other one edited', async () => {
+    const storage = await import('./storage')
+    await storage.createVault('Secret123')
+    const before = card('a', '4006381333931')
+    await storage.saveCard(before)
+    // The other tab edits it; this one still holds the copy from before, and records it was opened
+    await storage.saveCard({ ...before, name: 'Renamed', notes: 'PIN 1234', updatedAt: 2000 })
+    await storage.saveCard({ ...before, lastUsedAt: 3000 })
+    expect(await storage.getAllCards()).toEqual([
+      { ...before, name: 'Renamed', notes: 'PIN 1234', updatedAt: 2000, lastUsedAt: 3000 },
+    ])
+  })
+})

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { LoyaltyCard } from '../types'
 import { LEGACY_MAX_ITERATIONS } from './legacy-crypto'
 
 /**
@@ -68,6 +69,42 @@ export const cardSchema = z.object({
     }
   }
 })
+
+const DEFAULT_COLOR = '#6366f1'
+
+/** A number written where a text goes is read as one; anything else counts as no text. */
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : ''
+}
+
+function asTime(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+/**
+ * A card as the app can show it, from what a file, a link or the vault holds: a field of the wrong
+ * type gets a plain value, so that one damaged card never keeps the others from showing. A card
+ * that is fine comes back the same; fields this version does not know are kept.
+ */
+export function repairCard(value: Record<string, unknown>): LoyaltyCard {
+  const { storeName, notes, tags, lastUsedAt, ...rest } = value
+  const barcodeData = asText(value.barcodeData)
+  const name = asText(value.name)
+  return {
+    ...rest,
+    id: asText(value.id),
+    name: name.trim() ? name : asText(storeName).trim() || barcodeData || 'Unnamed card',
+    ...(typeof storeName === 'string' ? { storeName } : {}),
+    barcodeData,
+    barcodeFormat: barcodeFormatSchema.safeParse(value.barcodeFormat).data ?? 'QR_CODE',
+    color: colorSchema.safeParse(value.color).data ?? DEFAULT_COLOR,
+    ...(typeof notes === 'string' || typeof notes === 'number' ? { notes: asText(notes) } : {}),
+    ...(Array.isArray(tags) ? { tags: tags.filter((tag): tag is string => typeof tag === 'string' && tag !== '') } : {}),
+    createdAt: asTime(value.createdAt),
+    updatedAt: asTime(value.updatedAt),
+    ...(typeof lastUsedAt === 'number' && Number.isFinite(lastUsedAt) ? { lastUsedAt } : {}),
+  }
+}
 
 /**
  * Encrypted payload schema (backups, share links), format version 2. No key derivation cost is

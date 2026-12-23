@@ -122,6 +122,29 @@ describe('catima', () => {
       expect(cards[0]).toMatchObject({ name: 'Shop', barcodeData: '12345678', barcodeFormat: 'EAN_8' })
     })
 
+    it('keeps the day a card expires on, whatever the time zone', () => {
+      // Catima writes midnight of that day where the phone is
+      const expiry = new Date(2027, 6, 1).getTime()
+      const [card] = parseCatimaCSV(`${CARDS_HEADER}\n1,Gym,,,${expiry},,,42,,CODE_128,,,0,0,0\n`)
+      expect(card.notes).toBe('Expires: 2027-07-01')
+    })
+
+    it('a date out of range does not refuse the whole file', () => {
+      const [card] = parseCatimaCSV(`${CARDS_HEADER}\n1,Gym,,,99999999999999999,,,42,,CODE_128,,,0,0,0\n`)
+      expect(card).toMatchObject({ name: 'Gym', barcodeData: '42' })
+    })
+
+    it('keeps a Codabar card a Codabar: Catima leaves its start and stop letters out', () => {
+      const [card] = parseCatimaCSV(`${CARDS_HEADER}\n1,Library,,,,,,29012345678,,CODABAR,,,0,0,0\n`)
+      expect(card).toMatchObject({ barcodeFormat: 'CODABAR', barcodeData: 'A29012345678A' })
+    })
+
+    it('a long note never pushes the card number and the dates out', () => {
+      const [card] = parseCatimaCSV(`${CARDS_HEADER}\n1,Gym,${'n'.repeat(600)},,,,,ID-1,42,CODE_128,,,0,0,0\n`)
+      expect(card.notes).toHaveLength(500)
+      expect(card.notes).toMatch(/\nCard ID: ID-1$/)
+    })
+
     it('skips cards without a card id', () => {
       const cards = parseCatimaCSV(`${CARDS_HEADER}\n1,Empty,,,,,,,,,,,0,0,0\n`)
       expect(cards).toEqual([])

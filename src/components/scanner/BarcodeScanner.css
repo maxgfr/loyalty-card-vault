@@ -82,7 +82,7 @@
   padding: var(--space-sm) var(--space-md);
   border: 2px solid rgba(255, 255, 255, 0.3);
   border-radius: var(--radius-md);
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-family: inherit;
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(10px);
@@ -119,9 +119,29 @@
 }
 
 .scanner-error-message {
+  position: relative;
   margin-top: var(--space-md);
-  color: var(--color-danger);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-md);
+  background: #b91c1c;
+  color: white;
   text-align: center;
+}
+
+.scanner-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  justify-content: center;
+}
+
+.scanner-paused {
+  position: relative;
+}
+
+.scanner-photo:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .scanner-camera-select {

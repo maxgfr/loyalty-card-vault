@@ -1,4 +1,4 @@
-import { useState, useRef, type KeyboardEvent } from 'react'
+import { useId, useState, useRef, type KeyboardEvent } from 'react'
 import './TagInput.css'
 
 interface TagInputProps {
@@ -18,6 +18,7 @@ export function TagInput({
   placeholder = 'Add a tag...',
   maxTags = 10
 }: TagInputProps) {
+  const id = useId()
   const [input, setInput] = useState('')
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1)
@@ -83,7 +84,7 @@ export function TagInput({
 
   return (
     <div className="tag-input">
-      {label && <label className="tag-input-label">{label}</label>}
+      {label && <label className="tag-input-label" htmlFor={id}>{label}</label>}
 
       <div className="tag-input-container">
         <div className="tag-input-tags">
@@ -104,6 +105,7 @@ export function TagInput({
           {value.length < maxTags && (
             <input
               ref={inputRef}
+              id={id}
               type="text"
               className="tag-input-field"
               value={input}
@@ -114,10 +116,15 @@ export function TagInput({
               }}
               onKeyDown={handleKeyDown}
               onFocus={() => setShowSuggestions(true)}
-              onBlur={() => setTimeout(() => {
-                setShowSuggestions(false)
-                setSelectedSuggestionIndex(-1)
-              }, 200)}
+              onBlur={(e) => {
+                // A tag typed but not confirmed is one all the same: saving the card keeps it
+                const toSuggestion = e.relatedTarget?.closest('.tag-suggestions') ?? null
+                if (input.trim() && !toSuggestion) addTag(input)
+                setTimeout(() => {
+                  setShowSuggestions(false)
+                  setSelectedSuggestionIndex(-1)
+                }, 200)
+              }}
               placeholder={value.length === 0 ? placeholder : ''}
               maxLength={30}
             />
@@ -125,7 +132,8 @@ export function TagInput({
         </div>
 
         {showSuggestions && filteredSuggestions.length > 0 && (
-          <div className="tag-suggestions">
+          // Choosing one does not leave the field: what was typed to find it is not a tag
+          <div className="tag-suggestions" onMouseDown={(e) => e.preventDefault()}>
             {filteredSuggestions.map((suggestion, index) => (
               <button
                 key={suggestion}

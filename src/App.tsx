@@ -11,6 +11,7 @@ import { Button } from './components/ui/Button'
 import { useHashRouter } from './hooks/useHashRouter'
 import { useCards } from './hooks/useCards'
 import { SharePage } from './components/share/SharePage'
+import { importSharedCards } from './lib/share-import'
 import {
   countPlainCards,
   getLastOpenCard,
@@ -48,8 +49,16 @@ function App() {
   const [plainCardCount, setPlainCardCount] = useState(0)
   // Locked with "Lock Now": no biometric prompt until asked for
   const [lockedByUser, setLockedByUser] = useState(false)
-  const { cards, isLoading: cardsLoading, addCard, updateCard, deleteCard, markCardUsed, refreshCards } =
-    useCards(vault === 'unlocked')
+  const {
+    cards,
+    isLoading: cardsLoading,
+    error: cardsError,
+    addCard,
+    updateCard,
+    deleteCard,
+    markCardUsed,
+    refreshCards,
+  } = useCards(vault === 'unlocked')
   // Launched on the list (the home screen icon, not a share or card link): the card that was open
   // when the app was closed can be reopened.
   const [launchedOnHome] = useState(() => route.page === 'home')
@@ -158,24 +167,22 @@ function App() {
 
   const handleImportShared = useCallback(async (sharedCards: LoyaltyCard[]) => {
     try {
-      // Import all shared cards
-      for (const card of sharedCards) {
-        await addCard(card)
-      }
-      addToast(`Imported ${sharedCards.length} ${sharedCards.length === 1 ? 'card' : 'cards'}`)
+      const { imported, skipped } = await importSharedCards(sharedCards)
+      await refreshCards()
+      const count = `${imported} ${imported === 1 ? 'card' : 'cards'}`
+      if (imported === 0) addToast(skipped === 1 ? 'This card is already in your vault' : 'These cards are already in your vault')
+      else addToast(skipped > 0 ? `Imported ${count} (${skipped} already in your vault)` : `Imported ${count}`)
       navigate({ page: 'home' })
-    } catch {
-      addToast('Failed to import cards', 'error')
+    } catch (err) {
+      console.error('Failed to import shared cards:', err)
+      addToast('Failed to import cards: none was added', 'error')
     }
-  }, [addCard, addToast, navigate])
+  }, [refreshCards, addToast, navigate])
 
   const handleUpdateCard = useCallback(async (cardId: string, updates: Partial<Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>>) => {
-    try {
-      await updateCard(cardId, updates)
-      addToast('Card updated successfully')
-    } catch {
-      addToast('Failed to update card', 'error')
-    }
+    // A failure goes to the edit page, which keeps what was typed
+    await updateCard(cardId, updates)
+    addToast('Card updated successfully')
   }, [updateCard, addToast])
 
   const handleOpenCard = useCallback((cardId: string) => {
@@ -252,9 +259,14 @@ function App() {
   return (
     <>
       <Layout>
-        {route.page === 'home' && (
+        {route.page === 'home' && (cardsError && cards.length === 0 ? (
+          <div className="page-error" role="alert">
+            <p>Your cards could not be read. Nothing was changed: they are still on this device.</p>
+            <Button onClick={() => void refreshCards()}>Try again</Button>
+          </div>
+        ) : (
           <CardList cards={cards} onCardClick={handleOpenCard} />
-        )}
+        ))}
 
         {route.page === 'card' && (() => {
           const card = cards.find(c => c.id === route.cardId)
@@ -268,6 +280,7 @@ function App() {
           ) : (
             <div className="page-error">
               <p>Card not found</p>
+              <Button onClick={() => navigate({ page: 'home' })}>All cards</Button>
             </div>
           )
         })()}
@@ -297,6 +310,7 @@ function App() {
           ) : (
             <div className="page-error">
               <p>Card not found</p>
+              <Button onClick={() => navigate({ page: 'home' })}>All cards</Button>
             </div>
           )
         })()}

@@ -10,7 +10,7 @@ import './SharePage.css'
 interface SharePageProps {
   encodedData: string
   onBack: () => void
-  onImport: (cards: LoyaltyCard[]) => void
+  onImport: (cards: LoyaltyCard[]) => Promise<void>
 }
 
 export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
@@ -18,7 +18,9 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
   const [decryptedCards, setDecryptedCards] = useState<LoyaltyCard[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isDecrypting, setIsDecrypting] = useState(false)
-  const [selectedCards, setSelectedCards] = useState<Set<string>>(new Set())
+  // By position: the ids are the sender's
+  const [selectedCards, setSelectedCards] = useState<Set<number>>(new Set())
+  const [isImporting, setIsImporting] = useState(false)
 
   // Reset state when share URL changes
   useEffect(() => {
@@ -41,7 +43,7 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
     try {
       const cards = await decodeShareURL(encodedData, password)
       setDecryptedCards(cards)
-      setSelectedCards(new Set(cards.map(c => c.id)))
+      setSelectedCards(new Set(cards.keys()))
     } catch {
       setError('Invalid password or corrupted data')
     } finally {
@@ -49,13 +51,13 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
     }
   }
 
-  const handleToggleCard = (cardId: string) => {
+  const handleToggleCard = (index: number) => {
     setSelectedCards(prev => {
       const next = new Set(prev)
-      if (next.has(cardId)) {
-        next.delete(cardId)
+      if (next.has(index)) {
+        next.delete(index)
       } else {
-        next.add(cardId)
+        next.add(index)
       }
       return next
     })
@@ -63,7 +65,7 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
 
   const handleSelectAll = () => {
     if (decryptedCards) {
-      setSelectedCards(new Set(decryptedCards.map(c => c.id)))
+      setSelectedCards(new Set(decryptedCards.keys()))
     }
   }
 
@@ -71,11 +73,15 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
     setSelectedCards(new Set())
   }
 
-  const handleImport = () => {
+  const handleImport = async () => {
     if (!decryptedCards) return
 
-    const cardsToImport = decryptedCards.filter(c => selectedCards.has(c.id))
-    onImport(cardsToImport)
+    setIsImporting(true)
+    try {
+      await onImport(decryptedCards.filter((_, index) => selectedCards.has(index)))
+    } finally {
+      setIsImporting(false)
+    }
   }
 
   if (!decryptedCards) {
@@ -107,7 +113,7 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
               />
 
               {error && (
-                <div className="share-page-error">
+                <div className="share-page-error" role="alert">
                   {error}
                 </div>
               )}
@@ -152,17 +158,16 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
           </div>
 
           <div className="share-page-cards">
-            {decryptedCards.map(card => (
-              <div
-                key={card.id}
-                className={`share-page-card ${selectedCards.has(card.id) ? 'share-page-card--selected' : ''}`}
-                onClick={() => handleToggleCard(card.id)}
+            {decryptedCards.map((card, index) => (
+              <label
+                key={index}
+                className={`share-page-card ${selectedCards.has(index) ? 'share-page-card--selected' : ''}`}
               >
                 <div className="share-page-card-checkbox">
                   <input
                     type="checkbox"
-                    checked={selectedCards.has(card.id)}
-                    onChange={() => handleToggleCard(card.id)}
+                    checked={selectedCards.has(index)}
+                    onChange={() => handleToggleCard(index)}
                   />
                 </div>
                 <div className="share-page-card-info">
@@ -178,7 +183,7 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
                     <p className="share-page-card-barcode">{card.barcodeFormat}</p>
                   </div>
                 </div>
-              </div>
+              </label>
             ))}
           </div>
 
@@ -188,6 +193,7 @@ export function SharePage({ encodedData, onBack, onImport }: SharePageProps) {
               fullWidth
               onClick={handleImport}
               disabled={selectedCards.size === 0}
+              loading={isImporting}
             >
               Import {selectedCards.size} {selectedCards.size === 1 ? 'Card' : 'Cards'}
             </Button>

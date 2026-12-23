@@ -34,6 +34,7 @@ import {
 } from './legacy-crypto'
 import { createPasskey, getPrfOutput } from './passkey'
 import { sortByRecentUse } from './card-order'
+import { repairCard } from './validation'
 
 /**
  * The vault, in IndexedDB. Every card is sealed with XChaCha20-Poly1305 (pqbox) under the vault's
@@ -304,8 +305,11 @@ function requestPersistentStorage(): void {
 
 /** Tabs of this app tell each other when the vault record changes. */
 const CHANNEL_NAME = 'loyalty-card-vault:vault'
+/** Says that cards were written or deleted: earlier versions read it as a change of the vault, which is harmless */
+const CARDS_CHANGED = 'cards-changed'
 let channel: BroadcastChannel | null | undefined
 const changeListeners = new Set<() => void>()
+const cardListeners = new Set<() => void>()
 
 function vaultChannel(): BroadcastChannel | null {
   if (channel === undefined) {
@@ -314,7 +318,11 @@ function vaultChannel(): BroadcastChannel | null {
     } catch {
       channel = null
     }
-    channel?.addEventListener('message', () => {
+    channel?.addEventListener('message', event => {
+      if (event.data === CARDS_CHANGED) {
+        notifyAll(cardListeners)
+        return
+      }
       checkSession().catch(error => console.error('Failed to check the vault after a change in another tab:', error))
     })
   }
@@ -327,20 +335,41 @@ function listenToOtherTabs(): void {
 
 /** Tells the other tabs that the vault record changed (a new key, a new way in, an erase). */
 function announceVaultChange(): void {
+  announce('vault-changed')
+}
+
+function announce(message: string): void {
   try {
-    vaultChannel()?.postMessage('vault-changed')
+    vaultChannel()?.postMessage(message)
   } catch (error) {
     console.error('Failed to tell the other tabs about the change:', error)
   }
 }
 
 function notifyChange(): void {
-  for (const listener of changeListeners) {
+  notifyAll(changeListeners)
+}
+
+function notifyAll(listeners: Set<() => void>): void {
+  for (const listener of listeners) {
     try {
       listener()
     } catch (error) {
       console.error(error)
     }
+  }
+}
+
+/**
+ * Called when another tab wrote or deleted cards: read them again, so that this tab never shows,
+ * nor writes back, a copy from before.
+ * @returns a function that stops listening
+ */
+export function onCardsChange(listener: () => void): () => void {
+  vaultChannel()
+  cardListeners.add(listener)
+  return () => {
+    cardListeners.delete(listener)
   }
 }
 
@@ -403,6 +432,10 @@ async function initDB(): Promise<IDBPDatabase<CardVaultDB>> {
     // Another tab deleting the database (reset): let it, and reopen next time.
     blocking() {
       dbInstance?.close()
+      dbInstance = null
+    },
+    // The browser closed it (iOS after a while in the background, storage cleared): reopen next time.
+    terminated() {
       dbInstance = null
     },
   })
@@ -1661,13 +1694,23 @@ export async function getSettings(): Promise<AppSettings> {
 
 /**
  * Save a loyalty card, sealed under the vault key. Refused (nothing written) when the vault got
- * another key in another tab meanwhile: this tab is locked then.
+ * another key in another tab meanwhile: this tab is locked then. A copy edited later than `card`
+ * (in another tab) is never overwritten: it only takes when the card was last opened.
  * @throws VaultLockedError, VaultKeyChangedError
  */
 export async function saveCard(card: LoyaltyCard): Promise<void> {
   const current = unlocked()
-  const sealed = await sealCard(current.key, card)
-  await writeForSession(current, [{ store: CARDS_STORE, key: card.id, value: sealed }])
+  await retryOnChange(async () => {
+    const snapshot = await readCards([card.id])
+    const stored = await readStoredCard(current.key, card.id, snapshot.values.get(card.id))
+    const kept =
+      stored && editedAt(stored) > editedAt(card)
+        ? { ...stored, lastUsedAt: Math.max(stored.lastUsedAt ?? 0, card.lastUsedAt ?? 0) }
+        : card
+    const sealed = await sealCard(current.key, kept)
+    await writeForSession(current, [{ store: CARDS_STORE, key: card.id, value: sealed }], { cards: snapshot })
+  })
+  announce(CARDS_CHANGED)
 }
 
 /**
@@ -1706,12 +1749,12 @@ export async function getAllCards(): Promise<LoyaltyCard[]> {
       if (!value) continue
       if (isSealed(value)) {
         const card = await readStoredCard(key, String(id), value)
-        if (card) cards.push(card)
+        if (card) cards.push(repairCard({ ...card }))
         // Tampered with, or moved from another id: never shown, left for a backup to recover.
         else console.error(`Card ${id} could not be decrypted`)
       } else if (isPlainCard(value)) {
         // Written in clear by an older version still open in another tab: seal it now.
-        cards.push(value)
+        cards.push(repairCard({ ...value }))
         strays.push(value)
       }
       // A payload sealed under another password by an early version cannot be opened: left as is.
@@ -1732,6 +1775,7 @@ export async function getAllCards(): Promise<LoyaltyCard[]> {
 export async function deleteCard(id: string): Promise<void> {
   const current = unlocked()
   await writeForSession(current, [{ store: CARDS_STORE, key: id, value: undefined }])
+  announce(CARDS_CHANGED)
 }
 
 /** What `importCardsRaw` did. */
@@ -1789,6 +1833,7 @@ export async function importCardsRaw(cards: LoyaltyCard[]): Promise<ImportResult
       if (incoming && card) writes.push({ store: CARDS_STORE, key: id, value: await sealCard(current.key, card) })
     }
     await writeForSession(current, writes, { cards: snapshot })
+    announce(CARDS_CHANGED)
     return { imported: writes.length, skipped }
   })
 }
@@ -1799,6 +1844,12 @@ export async function importCardsRaw(cards: LoyaltyCard[]): Promise<ImportResult
 export async function updateTheme(theme: 'light' | 'dark' | 'auto'): Promise<void> {
   const db = await initDB()
   await db.put(SETTINGS_STORE, theme, 'theme')
+}
+
+/** Remember when the cards were last exported to a file, to say so in Settings. */
+export async function saveLastBackup(at: number): Promise<void> {
+  const db = await initDB()
+  await db.put(SETTINGS_STORE, at, 'lastBackupAt')
 }
 
 const LAST_OPEN_CARD_KEY = 'lastOpenCardId'

@@ -23,7 +23,8 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 
 ### 📱 Card Management
 - **Barcode Scanning**: Camera-based scanning with ZXing (QR, EAN-13, UPC-A, CODE-128, etc.)
-- **Smart Detection**: Auto-detects store names from barcode data
+- **Scan a Photo**: Or read the barcode from a photo or a screenshot, on the device, when the camera is not an option
+- **Smart Detection**: Suggests known stores as you type a name (with their color and tags), and guesses the format of a number typed by hand
 - **Visual Cards**: Beautiful card UI with customizable colors
 - **Tags & Search**: Organize with tags and search by name/store
 - **Flip Cards**: Front shows card info, back shows barcode
@@ -32,11 +33,12 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 ### 📤 Encrypted URL Sharing
 - **Share via URL**: Generate encrypted URLs for sharing cards
 - **Separate Password**: random 16-character password (80 bits, shown as `ABCD-EFGH-JKMN-PQRS`) shared separately
-- **Easy Import**: Recipients enter password to import shared cards
+- **Easy Import**: Recipients enter password to import shared cards; a card already in their vault (same barcode) is not added twice
 - **One System**: Same mechanism for single card or multiple cards
 
 ### 💾 Backup & Restore
 - **Export Backup**: Download a JSON backup file encrypted with your master password
+- **Last Backup**: Settings says when this device last exported one
 - **Import Backup**: Restore a backup; one exported from another vault asks for the password it was exported with. Unencrypted backups from earlier versions still import. A card edited on this device since the backup was made is kept, not overwritten (the import says how many)
 - **Theme Switcher**: Light / Dark / Auto theme options
 - **Reset Data**: Complete data reset, only after typing `ERASE`, with a backup offered first. On the unlock screen (a forgotten password, a lost passkey), an encrypted copy of the vault is offered before erasing: "Restore an Encrypted Copy" at setup puts it back as it was, and it opens with its password or passkey
@@ -149,9 +151,9 @@ Nothing written by an earlier version is refused or deleted:
 
 - **Theme Options**: Light / Dark / Auto (system preference)
 - **Responsive Design**: Works on mobile, tablet, and desktop
-- **Touch-Optimized**: Swipe gestures and touch interactions
+- **Touch-Optimized**: Tap to flip a card, large targets, no zoom on the fields
 - **Smooth Animations**: Card flips, transitions, and hover effects
-- **Accessible**: Semantic HTML and ARIA labels
+- **Accessible**: Named fields and dialogs, keyboard access, reduced motion
 
 ## 📤 Share Protocol
 

@@ -162,13 +162,26 @@ function resolveFormat(type: string, data: string): BarcodeFormat {
 function formatDate(value: string): string | null {
   const ms = Number(value)
   if (!value.trim() || !Number.isFinite(ms) || ms <= 0) return null
-  return new Date(ms).toISOString().slice(0, 10)
+  // Catima keeps midnight of the chosen day where the phone was: read here, not in UTC, which is
+  // the day before east of Greenwich
+  const date = new Date(ms)
+  if (Number.isNaN(date.getTime())) return null
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+}
+
+/**
+ * Codabar without its start and stop letters, as Android's reader gives it to Catima: Catima draws
+ * it between two A, which bwip-js wants written.
+ */
+function withCodabarGuards(type: string, data: string): string {
+  if (type.trim().toUpperCase() !== 'CODABAR' || isValidBarcode(data, 'CODABAR')) return data
+  return isValidBarcode(`A${data}A`, 'CODABAR') ? `A${data}A` : data
 }
 
 function toCard(record: Record<string, string>, groups: string[]): CardInput | null {
   const cardId = (record.cardid ?? '').trim()
   const barcodeId = (record.barcodeid ?? '').trim()
-  const barcodeData = barcodeId || cardId
+  const barcodeData = withCodabarGuards(record.barcodetype ?? '', barcodeId || cardId)
   if (!barcodeData) return null
 
   const name = (record.store ?? '').trim().slice(0, MAX_NAME) || 'Catima card'
@@ -184,7 +197,10 @@ function toCard(record: Record<string, string>, groups: string[]): CardInput | n
   const expiry = formatDate(record.expiry ?? '')
   if (expiry) extras.push(`Expires: ${expiry}`)
 
-  const notes = [(record.note ?? '').trim(), ...extras].filter(Boolean).join('\n').slice(0, MAX_NOTES)
+  // A long note is cut to make room for the rest (card number, balance, dates), never the reverse
+  const rest = extras.join('\n')
+  const note = (record.note ?? '').trim().slice(0, Math.max(0, MAX_NOTES - (rest ? rest.length + 1 : 0)))
+  const notes = [note, rest].filter(Boolean).join('\n').slice(0, MAX_NOTES)
 
   const tags = [...new Set(groups.map(g => g.trim().slice(0, MAX_TAG)).filter(Boolean))].slice(0, MAX_TAGS)
 

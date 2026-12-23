@@ -1,6 +1,7 @@
 import type { LoyaltyCard } from '../types'
 import bwipjs from 'bwip-js'
 import { bwipBcid } from './barcode-render'
+import { getReadableTextColor } from './color'
 
 /**
  * Export a loyalty card as a PNG image
@@ -12,11 +13,15 @@ export async function exportCardAsImage(card: LoyaltyCard): Promise<void> {
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Failed to get canvas context')
 
-    // Card dimensions
-    const width = 800
-    const height = 500
     const padding = 40
     const cornerRadius = 20
+    const barcodePadding = 20
+
+    // Drawn first, at the largest size that fits a card of 800 by 500: the card grows for one that
+    // does not (a long number, a dense QR code), since a barcode cut at the edge scans nowhere
+    const barcodeCanvas = drawBarcode(card, 800 - 2 * (padding + barcodePadding), 230)
+    const width = Math.max(800, (barcodeCanvas?.width ?? 0) + 2 * (padding + barcodePadding))
+    const height = Math.max(500, (barcodeCanvas?.height ?? 0) + 270)
 
     canvas.width = width
     canvas.height = height
@@ -35,12 +40,15 @@ export async function exportCardAsImage(card: LoyaltyCard): Promise<void> {
     ctx.fill()
 
     // Draw card name
-    ctx.fillStyle = '#FFFFFF'
+    const textColor = getReadableTextColor(card.color)
+    ctx.fillStyle = textColor
     ctx.font = 'bold 36px system-ui, -apple-system, sans-serif'
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.3)'
-    ctx.shadowBlur = 4
-    ctx.shadowOffsetY = 2
-    ctx.fillText(card.name, padding, padding + 36)
+    if (textColor === '#ffffff') {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.3)'
+      ctx.shadowBlur = 4
+      ctx.shadowOffsetY = 2
+    }
+    ctx.fillText(card.name, padding, padding + 36, width - padding * 2)
     ctx.shadowColor = 'transparent'
     ctx.shadowBlur = 0
     ctx.shadowOffsetY = 0
@@ -48,81 +56,83 @@ export async function exportCardAsImage(card: LoyaltyCard): Promise<void> {
     // Draw store name if exists
     if (card.storeName) {
       ctx.font = '24px system-ui, -apple-system, sans-serif'
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
-      ctx.fillText(card.storeName, padding, padding + 72)
+      ctx.fillStyle = textColor
+      ctx.fillText(card.storeName, padding, padding + 72, width - padding * 2)
     }
 
-    // Generate barcode
-    const barcodeCanvas = document.createElement('canvas')
-    const barcodeFormat = bwipBcid(card.barcodeFormat, 'code128')
-
-    try {
-      bwipjs.toCanvas(barcodeCanvas, {
-        bcid: barcodeFormat,
-        text: card.barcodeData,
-        scale: 3,
-        height: 15,
-        includetext: true,
-        textxalign: 'center',
-        backgroundcolor: 'ffffff',
-      })
+    if (barcodeCanvas) {
+      const barcodeX = (width - barcodeCanvas.width) / 2
+      const barcodeY = height - barcodeCanvas.height - padding - barcodePadding
 
       // Draw white background for barcode
-      const barcodeWidth = barcodeCanvas.width
-      const barcodeHeight = barcodeCanvas.height
-      const barcodeX = (width - barcodeWidth) / 2
-      const barcodeY = height - barcodeHeight - padding
-
       ctx.fillStyle = '#FFFFFF'
-      const barcodePadding = 20
       drawRoundedRect(
         ctx,
         barcodeX - barcodePadding,
         barcodeY - barcodePadding,
-        barcodeWidth + barcodePadding * 2,
-        barcodeHeight + barcodePadding * 2,
+        barcodeCanvas.width + barcodePadding * 2,
+        barcodeCanvas.height + barcodePadding * 2,
         10
       )
       ctx.fill()
 
       // Draw barcode
       ctx.drawImage(barcodeCanvas, barcodeX, barcodeY)
-    } catch {
+    } else {
       // If barcode generation fails, just show the text
-      ctx.fillStyle = '#FFFFFF'
+      ctx.fillStyle = textColor
       ctx.font = '20px monospace'
       ctx.textAlign = 'center'
-      ctx.fillText(card.barcodeData, width / 2, height - padding)
+      ctx.fillText(card.barcodeData, width / 2, height - padding, width - padding * 2)
       ctx.textAlign = 'left'
     }
 
-    // Draw notes if exists (small text at bottom left)
+    // Draw notes if exists (small text under the name)
     if (card.notes) {
       ctx.font = '14px system-ui, -apple-system, sans-serif'
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)'
+      ctx.fillStyle = textColor
       const maxWidth = width - padding * 2
       const lines = wrapText(ctx, card.notes, maxWidth)
       lines.slice(0, 2).forEach((line, i) => {
-        ctx.fillText(line, padding, height - 180 - (i * 20))
+        ctx.fillText(line, padding, padding + 104 + i * 20, maxWidth)
       })
     }
 
     // Convert canvas to blob and download
-    canvas.toBlob((blob) => {
-      if (!blob) throw new Error('Failed to create image')
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('Failed to create image')
 
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      const fileName = `${card.name.replace(/[^a-z0-9]/gi, '-').toLowerCase()}-card.png`
-      link.download = fileName
-      link.href = url
-      link.click()
-
-      // Cleanup
-      URL.revokeObjectURL(url)
-    }, 'image/png')
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.download = `${card.name.replace(/[^a-z0-9]/gi, '-').toLowerCase()}-card.png`
+    link.href = url
+    link.click()
+    // Not at once: some browsers read the address after the click
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   } catch (error) {
     throw new Error(`Failed to export card: ${error instanceof Error ? error.message : 'Unknown error'}`, { cause: error })
+  }
+}
+
+/** The card's barcode, at the largest scale that fits (the smallest when none does); null if it cannot be drawn. */
+function drawBarcode(card: LoyaltyCard, maxWidth: number, maxHeight: number): HTMLCanvasElement | null {
+  const canvas = document.createElement('canvas')
+  try {
+    for (const scale of [3, 2, 1]) {
+      bwipjs.toCanvas(canvas, {
+        bcid: bwipBcid(card.barcodeFormat, 'code128'),
+        text: card.barcodeData,
+        scale,
+        height: 15,
+        includetext: true,
+        textxalign: 'center',
+        backgroundcolor: 'ffffff',
+      })
+      if (canvas.width <= maxWidth && canvas.height <= maxHeight) break
+    }
+    return canvas
+  } catch {
+    return null
   }
 }
 

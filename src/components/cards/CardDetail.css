@@ -302,6 +302,12 @@
 /* Flip hint */
 .card-detail-flip-hint {
   position: absolute;
+  border: none;
+  background: none;
+  padding: var(--space-xs) var(--space-sm);
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
   bottom: var(--space-sm);
   left: 50%;
   transform: translateX(-50%);

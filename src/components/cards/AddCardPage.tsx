@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Header } from '../layout/Header'
 import { CardForm } from './CardForm'
+import { SAVE_FAILED } from './messages'
 import type { LoyaltyCard, BarcodeFormat } from '../../types'
 import './AddCardPage.css'
 
@@ -21,7 +22,8 @@ export function AddCardPage({ onBack, onAdd, onNavigateHome, barcodeData, barcod
       await onAdd(cardData)
       onNavigateHome()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add card')
+      console.error('Failed to save the card:', err)
+      setError(SAVE_FAILED)
     }
   }
 
@@ -40,8 +42,7 @@ export function AddCardPage({ onBack, onAdd, onNavigateHome, barcodeData, barcod
       <Header title="Add Card" onBack={onBack} />
 
       <div className="add-card-content">
-        {error && <div className="add-card-error">{error}</div>}
-        <CardForm onSubmit={handleSubmit} onCancel={onBack} initialData={initialData} />
+        <CardForm onSubmit={handleSubmit} onCancel={onBack} initialData={initialData} saveError={error} isNew />
       </div>
     </div>
   )

@@ -9,11 +9,10 @@
 }
 
 .add-card-error {
-  background: var(--color-danger);
+  background: #b91c1c;
   color: white;
   padding: var(--space-md);
   border-radius: var(--radius-md);
-  margin-bottom: var(--space-lg);
   font-size: 0.875rem;
 }
 

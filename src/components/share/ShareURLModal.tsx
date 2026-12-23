@@ -15,20 +15,26 @@ interface ShareURLModalProps {
 export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalProps) {
   const [copiedUrl, setCopiedUrl] = useState(false)
   const [copiedPassword, setCopiedPassword] = useState(false)
+  const [qrFailed, setQrFailed] = useState(false)
   const qrCanvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
     if (isOpen && url && qrCanvasRef.current) {
       QRCode.toCanvas(qrCanvasRef.current, url, {
-        width: 200,
+        width: 300,
         margin: 2,
         color: {
           dark: '#000000',
           light: '#FFFFFF',
         },
-      }).catch((err) => {
-        console.error('Failed to generate QR code:', err)
-      })
+      }).then(
+        () => setQrFailed(false),
+        // A QR code holds about 2,300 characters: a link with many cards is longer
+        (err) => {
+          console.warn('No QR code for this link:', err)
+          setQrFailed(true)
+        }
+      )
     }
   }, [isOpen, url])
 
@@ -51,7 +57,7 @@ export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalP
       document.body.appendChild(textarea)
       textarea.select()
       try {
-        document.execCommand('copy')
+        if (!document.execCommand('copy')) throw new Error('Copy refused')
         if (type === 'url') {
           setCopiedUrl(true)
           setTimeout(() => setCopiedUrl(false), 2000)
@@ -85,7 +91,7 @@ export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalP
         </div>
 
         <div className="share-url-modal-field">
-          <label className="share-url-modal-label">Password</label>
+          <span className="share-url-modal-label">Password</span>
           <div className="share-url-modal-password">
             <code className="share-url-modal-password-text">{password}</code>
             <Button
@@ -102,11 +108,13 @@ export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalP
         </div>
 
         <div className="share-url-modal-field">
-          <label className="share-url-modal-label">Share URL</label>
+          <span className="share-url-modal-label">Share URL</span>
           <div className="share-url-modal-url">
             <Input
               value={url}
               readOnly
+              aria-label="Share URL"
+              onFocus={(e) => e.target.select()}
               fullWidth
               className="share-url-modal-url-input"
             />
@@ -120,10 +128,15 @@ export function ShareURLModal({ isOpen, onClose, url, password }: ShareURLModalP
           </div>
         </div>
 
-        <div className="share-url-modal-qr">
-          <label className="share-url-modal-label">QR Code</label>
+        {qrFailed && (
+          <p className="share-url-modal-description" role="status" data-testid="no-qr">
+            This link holds too many cards for a QR code. Send the link itself, or share fewer cards at a time.
+          </p>
+        )}
+        <div className="share-url-modal-qr" hidden={qrFailed}>
+          <span className="share-url-modal-label">QR Code</span>
           <div className="share-url-modal-qr-container">
-            <canvas ref={qrCanvasRef} className="share-url-modal-qr-canvas" />
+            <canvas ref={qrCanvasRef} className="share-url-modal-qr-canvas" role="img" aria-label="QR code of the link" />
           </div>
           <p className="share-url-modal-qr-hint">
             💡 Scan this QR code to share the URL quickly

@@ -14,3 +14,14 @@
   object-fit: contain;
   display: block;
 }
+
+.barcode-canvas--failed {
+  display: none;
+}
+
+.barcode-failed {
+  padding: var(--space-md);
+  color: #7f1d1d;
+  font-size: 0.875rem;
+  text-align: center;
+}

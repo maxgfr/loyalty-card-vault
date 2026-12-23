@@ -55,7 +55,8 @@ export function CardDetail({ card, onBack, onEdit, onDelete }: CardDetailProps) 
     }
   }
 
-  const firstLetter = card.name.charAt(0).toUpperCase()
+  // By character, not by code unit: a name may start with an emoji
+  const firstLetter = ([...card.name][0] ?? '').toUpperCase()
 
   return (
     <div className="card-detail">
@@ -93,7 +94,14 @@ export function CardDetail({ card, onBack, onEdit, onDelete }: CardDetailProps) 
               <div className="card-detail-card-gradient" />
               <div className="card-detail-card-shine" />
 
-              <div className="card-detail-flip-hint card-detail-flip-hint--top">Tap to flip</div>
+              {/* The tap is the card's; this makes the keyboard able to do it */}
+              <button
+                type="button"
+                className="card-detail-flip-hint card-detail-flip-hint--top"
+                tabIndex={isFlipped ? -1 : 0}
+              >
+                Tap to flip
+              </button>
 
               {/* Chip */}
               <div className="card-detail-chip">
@@ -150,7 +158,14 @@ export function CardDetail({ card, onBack, onEdit, onDelete }: CardDetailProps) 
               <div className="card-detail-card-bg-pattern" />
               <div className="card-detail-card-gradient" />
 
-              <div className="card-detail-flip-hint card-detail-flip-hint--top">Tap to flip</div>
+              {/* The tap is the card's; this makes the keyboard able to do it */}
+              <button
+                type="button"
+                className="card-detail-flip-hint card-detail-flip-hint--top"
+                tabIndex={isFlipped ? 0 : -1}
+              >
+                Tap to flip
+              </button>
 
               {/* Barcode section */}
               <div className="card-detail-barcode-section">
@@ -188,7 +203,7 @@ export function CardDetail({ card, onBack, onEdit, onDelete }: CardDetailProps) 
         {/* Actions */}
         <div className="card-detail-actions">
           <Button variant="primary" fullWidth onClick={handleShare}>
-            📤 Share Card
+            <span aria-hidden="true">📤</span> Share Card
           </Button>
           <Button
             variant="secondary"

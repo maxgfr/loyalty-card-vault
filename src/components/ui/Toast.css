@@ -75,7 +75,8 @@
   .toast-container {
     left: max(var(--space-md), env(safe-area-inset-left));
     right: max(var(--space-md), env(safe-area-inset-right));
-    bottom: max(var(--space-md), env(safe-area-inset-bottom));
+    /* Above the navigation, which it would cover */
+    bottom: calc(80px + env(safe-area-inset-bottom));
   }
 
   .toast {

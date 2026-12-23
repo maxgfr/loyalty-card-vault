@@ -8,7 +8,7 @@ interface ToastProps {
   onClose: () => void
 }
 
-function Toast({ message, type = 'info', duration = 3000, onClose }: ToastProps) {
+function Toast({ message, type = 'info', duration = type === 'error' ? 8000 : 4000, onClose }: ToastProps) {
   useEffect(() => {
     const timer = setTimeout(onClose, duration)
     return () => clearTimeout(timer)
@@ -31,7 +31,7 @@ interface ToastContainerProps {
 
 export function ToastContainer({ toasts, onRemove }: ToastContainerProps) {
   return (
-    <div className="toast-container">
+    <div className="toast-container" role="status" aria-live="polite">
       {toasts.map((toast) => (
         <Toast
           key={toast.id}

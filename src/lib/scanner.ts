@@ -1,5 +1,5 @@
 import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
-import { BarcodeFormat as ZXingBarcodeFormat, type Result } from '@zxing/library'
+import { BarcodeFormat as ZXingBarcodeFormat, DecodeHintType, type Result } from '@zxing/library'
 import type { BarcodeFormat } from '../types'
 
 export class BarcodeScanner {
@@ -48,8 +48,10 @@ export class BarcodeScanner {
         }
         this.controls = await this.reader.decodeFromConstraints(constraints, videoElement, callback)
       }
+      // Stopped while the camera was starting: turn it off now that there is something to turn off
+      if (!this.isScanning) this.stopScanning()
     } catch (error) {
-      onError(error as Error)
+      if (this.isScanning) onError(error as Error)
     }
   }
 
@@ -72,6 +74,42 @@ export class BarcodeScanner {
   async getAvailableCameras(): Promise<MediaDeviceInfo[]> {
     const devices = await navigator.mediaDevices.enumerateDevices()
     return devices.filter(device => device.kind === 'videoinput')
+  }
+}
+
+/** The longest side a photo is read at, in turn: a barcode too fine or too noisy at one reads at another. */
+const PHOTO_SIDES = [2000, 1200, 700]
+
+/**
+ * The barcode in a photo or a screenshot. Read on the device, like everything else.
+ * @throws when there is none, or the file is not an image
+ */
+export async function readBarcodeFromPhoto(photo: Blob): Promise<Result> {
+  const reader = new BrowserMultiFormatReader(new Map([[DecodeHintType.TRY_HARDER, true]]))
+  const image = await createImageBitmap(photo)
+  try {
+    const longest = Math.max(image.width, image.height)
+    const sides = [...new Set(PHOTO_SIDES.map(side => Math.min(side, longest)))]
+    let failure: unknown
+    for (const side of sides) {
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round((image.width * side) / longest))
+      canvas.height = Math.max(1, Math.round((image.height * side) / longest))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('No canvas')
+      // A screenshot may be transparent: a barcode is read on white
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+      try {
+        return reader.decodeFromCanvas(canvas)
+      } catch (error) {
+        failure = error
+      }
+    }
+    throw failure
+  } finally {
+    image.close()
   }
 }
 

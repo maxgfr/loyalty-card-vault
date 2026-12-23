@@ -56,7 +56,7 @@ export function ColorPicker({ value, onChange, presetColors = DEFAULT_PRESET_COL
 
   return (
     <div className={`color-picker ${compact ? 'color-picker--compact' : ''}`}>
-      {label && <label className="color-picker-label">{label}</label>}
+      {label && <span className="color-picker-label">{label}</span>}
 
       <p className="color-picker-hint">Tap a color to select</p>
 
@@ -75,6 +75,7 @@ export function ColorPicker({ value, onChange, presetColors = DEFAULT_PRESET_COL
                       style={{ backgroundColor: color }}
                       onClick={() => handlePresetClick(color)}
                       title={color}
+                      aria-pressed={value.toLowerCase() === color.toLowerCase()}
                     >
                       {value.toLowerCase() === color.toLowerCase() && (
                         <svg className="color-preset-check" width="20" height="20" viewBox="0 0 20 20" fill="none">
@@ -97,6 +98,7 @@ export function ColorPicker({ value, onChange, presetColors = DEFAULT_PRESET_COL
                 style={{ backgroundColor: color }}
                 onClick={() => handlePresetClick(color)}
                 title={color}
+                      aria-pressed={value.toLowerCase() === color.toLowerCase()}
               >
                 {value.toLowerCase() === color.toLowerCase() && (
                   <svg className="color-preset-check" width="20" height="20" viewBox="0 0 20 20" fill="none">
@@ -113,6 +115,7 @@ export function ColorPicker({ value, onChange, presetColors = DEFAULT_PRESET_COL
           className={`color-preset color-preset--custom ${showCustom ? 'color-preset--active' : ''}`}
           onClick={() => setShowCustom(!showCustom)}
           title="Custom color"
+          aria-expanded={showCustom}
         >
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
             <path d="M10 4V16M4 10H16" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/>
@@ -124,12 +127,14 @@ export function ColorPicker({ value, onChange, presetColors = DEFAULT_PRESET_COL
         <div className="color-picker-custom">
           <input
             type="color"
+            aria-label="Pick a custom color"
             value={value}
             onChange={handleCustomChange}
             className="color-picker-input"
           />
           <input
             type="text"
+            aria-label="Custom color code"
             value={value}
             onChange={handleCustomChange}
             placeholder="#000000"

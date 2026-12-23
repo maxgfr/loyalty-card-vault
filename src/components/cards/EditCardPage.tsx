@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Header } from '../layout/Header'
 import { CardForm } from './CardForm'
+import { SAVE_FAILED } from './messages'
 import type { LoyaltyCard } from '../../types'
 import './AddCardPage.css'
 
@@ -19,7 +20,8 @@ export function EditCardPage({ card, onBack, onUpdate }: EditCardPageProps) {
       await onUpdate(card.id, cardData)
       onBack()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update card')
+      console.error('Failed to save the card:', err)
+      setError(SAVE_FAILED)
     }
   }
 
@@ -38,8 +40,7 @@ export function EditCardPage({ card, onBack, onUpdate }: EditCardPageProps) {
       <Header title="Edit Card" onBack={onBack} />
 
       <div className="add-card-content">
-        {error && <div className="add-card-error">{error}</div>}
-        <CardForm onSubmit={handleSubmit} onCancel={onBack} initialData={initialData} />
+        <CardForm onSubmit={handleSubmit} onCancel={onBack} initialData={initialData} saveError={error} />
       </div>
     </div>
   )

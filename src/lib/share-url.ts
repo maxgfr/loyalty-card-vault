@@ -1,7 +1,7 @@
 import type { LoyaltyCard } from '../types'
 import { encrypt, decrypt, generatePassword, LABELS } from './crypto'
 import { legacyDecrypt } from './legacy-crypto'
-import { encryptedPayloadSchema, legacyPayloadSchema } from './validation'
+import { encryptedPayloadSchema, legacyPayloadSchema, repairCard } from './validation'
 
 /**
  * Share URL format: #share/{base64 of the JSON EncryptedPayload}
@@ -79,9 +79,14 @@ export async function decodeShareURL(encodedData: string, password: string): Pro
       : await legacyDecrypt(legacyPayloadSchema.parse(json), typed)
 
     // Parse
-    const shareData: ShareData = JSON.parse(decrypted)
+    const shareData = JSON.parse(decrypted) as { cards: unknown }
+    if (!Array.isArray(shareData.cards)) throw new Error('No cards in this link')
 
+    // Written by someone else: only cards, as the app can show them
     return shareData.cards
+      .filter((card): card is Record<string, unknown> => typeof card === 'object' && card !== null)
+      .map(repairCard)
+      .filter(card => card.barcodeData)
   } catch {
     throw new Error('Invalid share URL or incorrect password')
   }

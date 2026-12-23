@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useId } from 'react'
 import type { LoyaltyCard, BarcodeFormat } from '../../types'
 import { Input } from '../ui/Input'
 import { Button } from '../ui/Button'
@@ -7,7 +7,7 @@ import { TagInput } from '../ui/TagInput'
 import { CardBarcode } from './CardBarcode'
 import { Card } from '../ui/Card'
 import { validateCard, barcodeDataValidators } from '../../lib/validation'
-import { detectBarcodeFormat, generateColorFromString } from '../../lib/smart-detection'
+import { formatForTyped, generateColorFromString } from '../../lib/smart-detection'
 import { getTagSuggestions, suggestTagsForStore } from '../../lib/tag-categories'
 import { suggestStores, findStoreByName, getPresetColors, type StoreConfig } from '../../lib/stores'
 import { z } from 'zod'
@@ -15,8 +15,23 @@ import './CardForm.css'
 
 interface CardFormProps {
   initialData?: Partial<LoyaltyCard>
-  onSubmit: (data: Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>) => void
+  /** A card not saved yet, even with some data (scanned) */
+  isNew?: boolean
+  onSubmit: (data: Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>) => void | Promise<void>
   onCancel: () => void
+  /** Why the last save failed: said next to the button */
+  saveError?: string | null
+}
+
+const MAX_TAGS = 10
+
+/** Fields whose problem is shown right under them; any other goes above the buttons. */
+const FIELDS_WITH_ERROR = ['name', 'barcodeData']
+
+/** A number copied from a card as printed, in groups: a barcode holds its digits only. */
+function withoutGroups(typed: string): string {
+  const digits = typed.replace(/\s/g, '')
+  return /^\d{8,}$/.test(digits) ? digits : typed
 }
 
 const BARCODE_FORMATS: BarcodeFormat[] = [
@@ -37,7 +52,8 @@ const BARCODE_FORMATS: BarcodeFormat[] = [
 
 const PRESET_COLORS = getPresetColors()
 
-export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
+export function CardForm({ initialData, isNew = !initialData, onSubmit, onCancel, saveError }: CardFormProps) {
+  const id = useId()
   const [formData, setFormData] = useState({
     name: initialData?.name || '',
     storeName: initialData?.storeName || '',
@@ -54,17 +70,21 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1)
   const [tagSuggestions, setTagSuggestions] = useState<string[]>(getTagSuggestions())
   const [hasAutoFilledStore, setHasAutoFilledStore] = useState(false)
+  // Once chosen (or read by the scanner), the format and the color are no longer guessed
+  const [formatChosen, setFormatChosen] = useState(Boolean(initialData))
+  const [colorChosen, setColorChosen] = useState(!isNew)
+  const [isSaving, setIsSaving] = useState(false)
 
   // Auto-detect barcode format
   useEffect(() => {
-    if (formData.barcodeData && !initialData) {
-      const detectedFormat = detectBarcodeFormat(formData.barcodeData)
+    if (formData.barcodeData && !formatChosen) {
+      const detectedFormat = formatForTyped(formData.barcodeData)
       if (detectedFormat && detectedFormat !== formData.barcodeFormat) {
         setFormData(prev => ({ ...prev, barcodeFormat: detectedFormat }))
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.barcodeData, initialData])
+  }, [formData.barcodeData, formatChosen])
 
   // Real-time barcode validation
   useEffect(() => {
@@ -100,7 +120,7 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
 
   // Auto-select color based on card name
   useEffect(() => {
-    if (formData.name && !initialData && !hasAutoFilledStore) {
+    if (formData.name && !colorChosen && !hasAutoFilledStore) {
       const store = findStoreByName(formData.name)
       if (store && store.color && store.color !== formData.color) {
         setFormData(prev => ({ ...prev, color: store.color }))
@@ -110,11 +130,11 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.name, initialData, hasAutoFilledStore])
+  }, [formData.name, colorChosen, hasAutoFilledStore])
 
   // Auto-suggest tags based on card name
   useEffect(() => {
-    if (formData.name && formData.name.length > 2 && !initialData && !hasAutoFilledStore) {
+    if (formData.name && formData.name.length > 2 && isNew && !hasAutoFilledStore) {
       const autoTags = suggestTagsForStore(formData.name)
       if (autoTags.length > 0) {
         // Merge auto-suggested tags with existing tag suggestions
@@ -122,18 +142,18 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
         setTagSuggestions(allSuggestions)
       }
     }
-  }, [formData.name, initialData, hasAutoFilledStore])
+  }, [formData.name, isNew, hasAutoFilledStore])
 
-  // Handle store selection with auto-fill
+  // Handle store selection with auto-fill: it completes what is there, it never replaces it
   const handleStoreSelect = (store: StoreConfig) => {
     setHasAutoFilledStore(true)
     setFormData(prev => ({
       ...prev,
       name: store.name,
       storeName: store.name,
-      color: store.color,
-      tags: store.defaultTags || prev.tags,
-      notes: store.defaultNotes || prev.notes,
+      color: colorChosen ? prev.color : store.color,
+      tags: isNew ? [...new Set([...prev.tags, ...(store.defaultTags ?? [])])].slice(0, MAX_TAGS) : prev.tags,
+      notes: prev.notes || (isNew ? (store.defaultNotes ?? '') : ''),
     }))
     setShowSuggestions(false)
     setSelectedSuggestionIndex(-1)
@@ -174,12 +194,16 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
     }
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    // A second tap while the first is being saved would add the card twice
+    if (isSaving) return
 
     try {
       const validatedData = validateCard(formData)
-      onSubmit(validatedData)
+      setIsSaving(true)
+      await onSubmit(validatedData)
+      setIsSaving(false)
     } catch (error) {
       if (error instanceof z.ZodError) {
         const fieldErrors: Record<string, string> = {}
@@ -191,6 +215,7 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
       } else if (error instanceof Error) {
         setErrors({ form: error.message })
       }
+      setIsSaving(false)
     }
   }
 
@@ -239,18 +264,24 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
       <Input
         label="Barcode Data"
         value={formData.barcodeData}
-        onChange={(e) => setFormData({ ...formData, barcodeData: e.target.value })}
+        onChange={(e) =>
+          setFormData({ ...formData, barcodeData: initialData ? e.target.value : withoutGroups(e.target.value) })
+        }
         error={errors.barcodeData}
         fullWidth
         required
       />
 
       <div className="form-field">
-        <label className="form-label">Barcode Format</label>
+        <label className="form-label" htmlFor={`${id}-format`}>Barcode Format</label>
         <select
+          id={`${id}-format`}
           className="form-select"
           value={formData.barcodeFormat}
-          onChange={(e) => setFormData({ ...formData, barcodeFormat: e.target.value as BarcodeFormat })}
+          onChange={(e) => {
+            setFormatChosen(true)
+            setFormData({ ...formData, barcodeFormat: e.target.value as BarcodeFormat })
+          }}
         >
           {BARCODE_FORMATS.map(format => (
             <option key={format} value={format}>
@@ -266,20 +297,24 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
         onChange={(tags) => setFormData({ ...formData, tags })}
         suggestions={tagSuggestions}
         placeholder="Add a tag..."
-        maxTags={10}
+        maxTags={MAX_TAGS}
       />
 
       <ColorPicker
         label="Card Color"
         value={formData.color}
-        onChange={(color) => setFormData({ ...formData, color })}
+        onChange={(color) => {
+          setColorChosen(true)
+          setFormData({ ...formData, color })
+        }}
         presetColors={PRESET_COLORS}
         compact
       />
 
       <div className="form-field">
-        <label className="form-label">Notes (optional)</label>
+        <label className="form-label" htmlFor={`${id}-notes`}>Notes (optional)</label>
         <textarea
+          id={`${id}-notes`}
           className="form-textarea"
           value={formData.notes}
           onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
@@ -290,7 +325,7 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
 
       {formData.barcodeData && !errors.barcodeData && (
         <div className="barcode-preview-section">
-          <label className="form-label">Barcode Preview</label>
+          <span className="form-label">Barcode Preview</span>
           <Card className="barcode-preview-card">
             <CardBarcode
               data={formData.barcodeData}
@@ -302,14 +337,19 @@ export function CardForm({ initialData, onSubmit, onCancel }: CardFormProps) {
         </div>
       )}
 
-      {errors.form && <p className="form-error">{errors.form}</p>}
+      {Object.entries(errors)
+        .filter(([field]) => !FIELDS_WITH_ERROR.includes(field))
+        .map(([field, message]) => (
+          <p key={field} className="form-error" role="alert">{message}</p>
+        ))}
+      {saveError && <p className="add-card-error" role="alert">{saveError}</p>}
 
       <div className="form-actions">
         <Button type="button" variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary">
-          {initialData ? 'Update' : 'Add'} Card
+        <Button type="submit" variant="primary" loading={isSaving}>
+          {isNew ? 'Add' : 'Update'} Card
         </Button>
       </div>
     </form>

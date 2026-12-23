@@ -34,15 +34,35 @@
   padding: var(--space-md);
   border-radius: var(--radius-md);
   font-size: 0.875rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  /* In sight wherever the page is scrolled, above the navigation */
+  position: sticky;
+  top: calc(80px + env(safe-area-inset-top));
+  bottom: calc(90px + env(safe-area-inset-bottom));
+  z-index: 50;
+}
+
+.settings-message-close {
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+  min-width: 32px;
+  min-height: 32px;
+  cursor: pointer;
 }
 
 .settings-message--success {
-  background: #10b981;
+  background: #047857;
   color: white;
 }
 
 .settings-message--error {
-  background: var(--color-danger);
+  background: #b91c1c;
   color: white;
 }
 

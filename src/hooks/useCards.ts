@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import type { LoyaltyCard } from '../types'
-import { getAllCards, saveCard, deleteCard as deleteCardFromStorage } from '../lib/storage'
+import { getAllCards, onCardsChange, saveCard, deleteCard as deleteCardFromStorage } from '../lib/storage'
 import { generateId } from '../lib/crypto'
 import { sortByRecentUse } from '../lib/card-order'
 
@@ -48,6 +48,14 @@ export function useCards(unlocked = true): UseCardsReturn {
   useEffect(() => {
     loadCards()
   }, [loadCards])
+
+  // Another tab wrote cards: show them, and never write back the copies from before
+  useEffect(() => {
+    if (!unlocked) return
+    return onCardsChange(() => {
+      getAllCards().then(setCards, err => console.error('Failed to read the cards changed in another tab:', err))
+    })
+  }, [unlocked])
 
   const addCard = useCallback(async (cardData: Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>) => {
     try {

@@ -1,6 +1,15 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { Route, BarcodeFormat } from '../types'
 
+/** Some messaging apps write a link's `=` as `%3D`. */
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
+  }
+}
+
 /**
  * Parse the current hash to a Route object
  */
@@ -36,7 +45,7 @@ function parseHash(hash: string): Route {
     case 'setup':
       return { page: 'setup' }
     case 'share':
-      return { page: 'share', encodedData: params[0] || '' }
+      return { page: 'share', encodedData: decoded(params[0] || '') }
     default:
       return { page: 'home' }
   }
@@ -90,11 +99,19 @@ export function useHashRouter() {
 
   const navigate = useCallback((newRoute: Route) => {
     const hash = routeToHash(newRoute)
+    if (hash === window.location.hash) return
     window.location.hash = hash
+    // This entry has one of the app before it: Back can go there
+    window.history.replaceState({ fromApp: true }, '')
   }, [])
 
   const goBack = useCallback(() => {
-    window.history.back()
+    if ((window.history.state as { fromApp?: boolean } | null)?.fromApp) {
+      window.history.back()
+    } else {
+      // The app was opened on this page (a share link, a card's address): Back would leave it
+      window.location.replace('#/')
+    }
   }, [])
 
   return {

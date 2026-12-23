@@ -105,4 +105,12 @@ describe('CardList', () => {
       expect(screen.getByRole('button', { name: 'retail' })).toHaveClass('card-list-tag--active')
     })
   })
+
+  it('finds a card whatever the accents, and with the space a phone keyboard adds', () => {
+    const cards = [{ ...mockCards[0], name: 'Café Crème', storeName: undefined }, mockCards[1]]
+    render(<CardList cards={cards} onCardClick={mockOnCardClick} />)
+    fireEvent.change(screen.getByPlaceholderText('Search cards...'), { target: { value: 'cafe creme ' } })
+    expect(screen.getByText('Café Crème')).toBeInTheDocument()
+    expect(screen.queryByText('Target Circle')).not.toBeInTheDocument()
+  })
 })

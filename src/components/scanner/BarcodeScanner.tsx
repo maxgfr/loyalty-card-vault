@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { useScanner } from '../../hooks/useScanner'
 import type { ScanResult } from '../../types'
 import { Header } from '../layout/Header'
@@ -12,7 +12,9 @@ interface BarcodeScannerProps {
 
 export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const { isScanning, hasPermission, error, lastResult, cameras, selectedCamera, setSelectedCamera, startScanning, stopScanning, requestPermission } = useScanner()
+  const { isScanning, hasPermission, error, lastResult, cameras, selectedCamera, setSelectedCamera, startScanning, stopScanning, requestPermission, scanPhoto } = useScanner()
+  // Stopped with the button: it does not start by itself until asked to
+  const [isPaused, setIsPaused] = useState(false)
 
   useEffect(() => {
     if (lastResult) {
@@ -29,10 +31,10 @@ export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
   // Auto-start scanning when permission is granted.
   // selectedCamera may be undefined on mobile (facingMode handles camera selection).
   useEffect(() => {
-    if (hasPermission && !isScanning && videoRef.current) {
+    if (hasPermission && !isScanning && !isPaused && !lastResult && videoRef.current) {
       startScanning(videoRef, selectedCamera)
     }
-  }, [hasPermission, selectedCamera, isScanning, startScanning])
+  }, [hasPermission, selectedCamera, isScanning, isPaused, lastResult, startScanning])
 
   const handleCameraChange = (newCameraId: string) => {
     if (isScanning) {
@@ -42,6 +44,22 @@ export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
     // The useEffect above will automatically restart scanning with the new camera
   }
 
+  const photoButton = (
+    <label className="btn btn--secondary btn--medium scanner-photo">
+      Scan a Photo Instead
+      <input
+        type="file"
+        accept="image/*"
+        className="visually-hidden"
+        onChange={(e) => {
+          const photo = e.target.files?.[0]
+          e.target.value = ''
+          if (photo) void scanPhoto(photo)
+        }}
+      />
+    </label>
+  )
+
   return (
     <div className="scanner">
       <Header title="Scan Barcode" onBack={onClose} />
@@ -50,22 +68,38 @@ export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
         {hasPermission === null && (
           <div className="scanner-prompt">
             <p>Camera access is required to scan barcodes</p>
-            <Button onClick={requestPermission}>Grant Permission</Button>
+            <div className="scanner-choices">
+              <Button onClick={requestPermission}>Grant Permission</Button>
+              {photoButton}
+            </div>
+            {error && <p className="scanner-error-message" role="alert">{error}</p>}
           </div>
         )}
 
         {hasPermission === false && (
           <div className="scanner-error">
-            <p>Camera permission denied</p>
-            <p className="scanner-error-hint">
-              Please enable camera access in your browser settings
-            </p>
+            <p role="alert">{error ?? 'Camera permission denied'}</p>
+            {error === 'Camera permission denied' && (
+              <p className="scanner-error-hint">
+                Please enable camera access in your browser settings
+              </p>
+            )}
+            <div className="scanner-choices">
+              <Button onClick={requestPermission}>Try Again</Button>
+              {photoButton}
+            </div>
           </div>
         )}
 
         {hasPermission && (
           <div className="scanner-view">
             <video ref={videoRef} className="scanner-video" playsInline />
+            {isPaused && (
+              <div className="scanner-choices scanner-paused">
+                <Button onClick={() => setIsPaused(false)}>Start the Camera</Button>
+                {photoButton}
+              </div>
+            )}
             {isScanning && (
               <>
                 <div className="scanner-overlay">
@@ -77,6 +111,7 @@ export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
                       value={selectedCamera || ''}
                       onChange={(e) => handleCameraChange(e.target.value)}
                       className="camera-select-overlay"
+                      aria-label="Camera"
                     >
                       {cameras.map(camera => (
                         <option key={camera.deviceId} value={camera.deviceId}>
@@ -86,7 +121,14 @@ export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
                     </select>
                   </div>
                 )}
-                <Button onClick={stopScanning} variant="danger" className="scanner-stop">
+                <Button
+                  onClick={() => {
+                    setIsPaused(true)
+                    stopScanning()
+                  }}
+                  variant="danger"
+                  className="scanner-stop"
+                >
                   ⏹️ Stop
                 </Button>
               </>
@@ -94,7 +136,7 @@ export function BarcodeScanner({ onScan, onClose }: BarcodeScannerProps) {
           </div>
         )}
 
-        {error && <p className="scanner-error-message">{error}</p>}
+        {hasPermission && error && <p className="scanner-error-message" role="alert">{error}</p>}
       </div>
     </div>
   )

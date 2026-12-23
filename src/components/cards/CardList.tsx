@@ -26,6 +26,11 @@ function saveSelectedTag(tag: string | null) {
   }
 }
 
+/** What a search compares: no case, no accents, none of the spaces phone keyboards add at the end. */
+function searchable(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+}
+
 interface CardListProps {
   cards: LoyaltyCard[]
   onCardClick: (cardId: string) => void
@@ -56,9 +61,8 @@ export function CardList({ cards, onCardClick }: CardListProps) {
 
   const filteredCards = cards.filter(card => {
     // Filter by search query
-    const matchesSearch =
-      card.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (card.storeName && card.storeName.toLowerCase().includes(searchQuery.toLowerCase()))
+    const query = searchable(searchQuery)
+    const matchesSearch = searchable(card.name).includes(query) || searchable(card.storeName ?? '').includes(query)
 
     // Filter by selected tag
     const matchesTag = !activeTag || (card.tags && card.tags.includes(activeTag))
@@ -79,6 +83,7 @@ export function CardList({ cards, onCardClick }: CardListProps) {
             <Input
               type="search"
               placeholder="Search cards..."
+              aria-label="Search cards"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               fullWidth
@@ -90,6 +95,7 @@ export function CardList({ cards, onCardClick }: CardListProps) {
               <button
                 type="button"
                 className={`card-list-tag ${!activeTag ? 'card-list-tag--active' : ''}`}
+                aria-pressed={!activeTag}
                 onClick={() => setSelectedTag(null)}
               >
                 All
@@ -99,6 +105,7 @@ export function CardList({ cards, onCardClick }: CardListProps) {
                   key={tag}
                   type="button"
                   className={`card-list-tag ${activeTag === tag ? 'card-list-tag--active' : ''}`}
+                  aria-pressed={activeTag === tag}
                   onClick={() => setSelectedTag(tag)}
                 >
                   {tag}

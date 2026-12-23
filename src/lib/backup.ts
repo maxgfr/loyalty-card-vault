@@ -2,7 +2,7 @@ import type { BackupData, EncryptedPayload, LoyaltyCard } from '../types'
 import { getAllCards, importCardsRaw, vaultKdf } from './storage'
 import { decrypt, deriveKeyFromPassword, encrypt, FORMAT_VERSION, LABELS, seal, unseal, unwrapKey, wipe, type Key } from './crypto'
 import { legacyDecrypt, type LegacyPayload } from './legacy-crypto'
-import { validateBackup } from './validation'
+import { repairCard, validateBackup } from './validation'
 
 /** Authenticated with every backup's cards, so that no other payload passes for one. */
 const BACKUP_CONTEXT = LABELS.backup
@@ -67,17 +67,48 @@ export interface BackupImportResult {
   cardCount: number
   /** Cards left out because the vault keeps a more recently edited copy (or one it cannot read) */
   skippedCount?: number
+  /** Records of the file that are not cards (no id or no barcode data): left out */
+  invalidCount?: number
   /** The backup is encrypted under another password: ask for it and call again. */
   needsPassword?: boolean
   error?: string
 }
 
-/** Only real cards: older exports could hold records this version cannot read. */
+/**
+ * Only real cards: older exports could hold records this version cannot read. A card with a
+ * damaged field is still a card (`repairCard`).
+ */
 function cardsIn(list: unknown[]): LoyaltyCard[] {
-  return list.filter(
-    (c): c is LoyaltyCard =>
-      typeof c === 'object' && c !== null && 'id' in c && 'barcodeData' in c && 'name' in c
-  )
+  return list
+    .filter(
+      (c): c is Record<string, unknown> =>
+        typeof c === 'object' && c !== null && 'id' in c && 'barcodeData' in c && 'name' in c
+    )
+    .map(repairCard)
+    .filter(card => card.id && card.barcodeData)
+}
+
+/** The file's content, checked. @throws Error that says what the file is instead of a backup */
+function readBackup(text: string): ReturnType<typeof validateBackup> {
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch (error) {
+    throw new Error('This file is not a backup of this app. Nothing was changed.', { cause: error })
+  }
+  if (typeof json === 'object' && json !== null && 'kind' in json && json.kind === 'encrypted-vault-copy') {
+    throw new Error(
+      'This file is an encrypted copy of a whole vault, not a backup. Choose “Restore an Encrypted Copy” when setting up the app on a device without a vault.'
+    )
+  }
+  try {
+    return validateBackup(json)
+  } catch (error) {
+    throw new Error(
+      'This backup cannot be read: it is damaged, or a newer version of the app made it. Nothing was changed.',
+      { cause: error }
+    )
+  }
 }
 
 const DECRYPTION_FAILED = 'Decryption failed. Wrong password or corrupted data.'
@@ -117,8 +148,7 @@ async function openPayload(payload: EncryptedPayload, password?: string): Promis
 
 export async function importBackup(file: File, password?: string): Promise<BackupImportResult> {
   try {
-    const text = await file.text()
-    const backupData = validateBackup(JSON.parse(text))
+    const backupData = readBackup(await file.text())
 
     let list: unknown[]
     if (Array.isArray(backupData.cards)) {
@@ -136,8 +166,10 @@ export async function importBackup(file: File, password?: string): Promise<Backu
       list = Array.isArray(parsed) ? parsed : []
     }
 
-    const { imported, skipped } = await importCardsRaw(cardsIn(list))
-    return { success: true, cardCount: imported, skippedCount: skipped }
+    const cards = cardsIn(list)
+    const { imported, skipped } = await importCardsRaw(cards)
+    const invalid = list.length - cards.length
+    return { success: true, cardCount: imported, skippedCount: skipped, ...(invalid ? { invalidCount: invalid } : {}) }
   } catch (error) {
     return {
       success: false,

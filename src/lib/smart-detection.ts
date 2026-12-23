@@ -1,5 +1,6 @@
 import type { BarcodeFormat } from '../types'
 import { getStoreColorsMap } from './stores'
+import { barcodeDataValidators } from './validation'
 
 /**
  * Store-specific color associations (generated from store data)
@@ -36,6 +37,25 @@ export function detectBarcodeFormat(data: string): BarcodeFormat | null {
   // Default to QR_CODE or CODE_128 for other patterns
   if (data.length > 80) return 'QR_CODE'
   return 'CODE_128'
+}
+
+/** Whether the last digit is the check digit of the others (EAN-13, EAN-8, UPC-A). */
+function hasCheckDigit(digits: string): boolean {
+  const sum = [...digits].reverse().reduce((total, d, i) => total + Number(d) * (i % 2 ? 3 : 1), 0)
+  return sum % 10 === 0
+}
+
+/**
+ * The format for a number typed by hand: the one it looks like, if a barcode of that format can
+ * hold it. A 13-digit member number with another check digit is no EAN-13: nothing would be drawn.
+ */
+export function formatForTyped(data: string): BarcodeFormat | null {
+  const detected = detectBarcodeFormat(data)
+  if (!detected) return null
+  if ([...data].some(c => c > '~')) return 'QR_CODE'
+  const checked = detected === 'EAN_13' || detected === 'EAN_8' || detected === 'UPC_A'
+  const fits = barcodeDataValidators[detected].safeParse(data).success && (!checked || hasCheckDigit(data))
+  return fits ? detected : 'CODE_128'
 }
 
 /**

@@ -42,7 +42,7 @@
   font-family: 'SF Mono', 'Monaco', 'Cascadia Code', 'Roboto Mono', monospace;
   font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: 0.25em;
+  letter-spacing: 0.1em;
   text-align: center;
   color: var(--color-primary);
   user-select: all;
@@ -56,13 +56,18 @@
 
 .share-url-modal-url-input {
   font-family: 'SF Mono', 'Monaco', 'Cascadia Code', 'Roboto Mono', monospace;
-  font-size: 0.75rem;
+  /* Under 16 px, iOS zooms the page on focus */
+  font-size: 1rem;
 }
 
 .share-url-modal-hint {
   margin: 0;
   font-size: 0.75rem;
   color: var(--color-text-tertiary);
+}
+
+.share-url-modal-qr[hidden] {
+  display: none;
 }
 
 .share-url-modal-qr {
@@ -83,7 +88,8 @@
 .share-url-modal-qr-canvas {
   display: block;
   max-width: 100%;
-  height: auto;
+  /* Over the size the QR code library writes on the element: square on a narrow screen too */
+  height: auto !important;
 }
 
 .share-url-modal-qr-hint {

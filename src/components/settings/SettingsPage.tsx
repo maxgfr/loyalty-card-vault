@@ -17,6 +17,7 @@ import {
   hasPasskeyUnlock,
   hasPassword,
   isDeviceRemembered,
+  saveLastBackup,
   setRememberDevice,
   setVaultPassword,
   WrongPasswordError,
@@ -266,6 +267,9 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   const exportWith = async (password?: string) => {
     const blob = await exportBackup(password)
     downloadBackup(blob)
+    const lastBackupAt = Date.now()
+    setSettings(prev => (prev ? { ...prev, lastBackupAt } : prev))
+    saveLastBackup(lastBackupAt).catch(err => console.error('Failed to remember the date of the backup:', err))
     setMessage({ type: 'success', text: 'Backup exported successfully' })
   }
 
@@ -331,7 +335,13 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
         const kept = result.skippedCount
           ? ` (${result.skippedCount} kept as they are: the copy on this device is more recent)`
           : ''
-        setMessage({ type: 'success', text: `Imported ${result.cardCount} cards successfully${kept}` })
+        const invalid = result.invalidCount
+          ? `. ${result.invalidCount} of the file’s records could not be read as cards and were left out`
+          : ''
+        setMessage({
+          type: 'success',
+          text: `Imported ${result.cardCount} ${result.cardCount === 1 ? 'card' : 'cards'} successfully${kept}${invalid}`,
+        })
         onRefreshCards()
       } else if (result.needsPassword) {
         setBackupFile(file)
@@ -376,7 +386,10 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
       if (result.success) {
         closeCatimaPasswordModal()
         const skipped = result.skippedCount > 0 ? ` (${result.skippedCount} already in your vault)` : ''
-        setMessage({ type: 'success', text: `Imported ${result.cardCount} cards from Catima${skipped}` })
+        setMessage({
+          type: 'success',
+          text: `Imported ${result.cardCount} ${result.cardCount === 1 ? 'card' : 'cards'} from Catima${skipped}`,
+        })
         onRefreshCards()
       } else if (result.needsPassword) {
         setCatimaFile(file)
@@ -493,6 +506,20 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     )
   }
 
+  // Over the page wherever it is scrolled, and inside the reset dialog when that is what is open:
+  // a backup that failed must be seen before anything is erased
+  const messageBlock = message && (
+    <div
+      className={`settings-message settings-message--${message.type}`}
+      role={message.type === 'error' ? 'alert' : 'status'}
+    >
+      <span>{message.text}</span>
+      <button type="button" className="settings-message-close" onClick={() => setMessage(null)} aria-label="Dismiss">
+        ×
+      </button>
+    </div>
+  )
+
   return (
     <div className="settings-page">
       <Header title="Settings" onBack={onBack} />
@@ -506,6 +533,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           <div className="settings-theme-selector">
             <button
               className={`settings-theme-option ${settings.theme === 'light' ? 'settings-theme-option--active' : ''}`}
+              aria-pressed={settings.theme === 'light'}
               onClick={() => handleThemeChange('light')}
             >
               <span className="settings-theme-icon">☀️</span>
@@ -513,6 +541,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
             </button>
             <button
               className={`settings-theme-option ${settings.theme === 'dark' ? 'settings-theme-option--active' : ''}`}
+              aria-pressed={settings.theme === 'dark'}
               onClick={() => handleThemeChange('dark')}
             >
               <span className="settings-theme-icon">🌙</span>
@@ -520,6 +549,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
             </button>
             <button
               className={`settings-theme-option ${settings.theme === 'auto' ? 'settings-theme-option--active' : ''}`}
+              aria-pressed={settings.theme === 'auto'}
               onClick={() => handleThemeChange('auto')}
             >
               <span className="settings-theme-icon">🔄</span>
@@ -549,6 +579,11 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           <h3 className="settings-section-title">💾 Backup & Restore</h3>
           <p className="settings-section-description">
             Export your cards to a file encrypted with your master password, or import a previous backup
+          </p>
+          <p className="settings-section-description" data-testid="last-backup">
+            {settings.lastBackupAt
+              ? `Last backup from this device: ${new Date(settings.lastBackupAt).toLocaleDateString(undefined, { dateStyle: 'long' })}`
+              : 'No backup from this device yet. Your cards are only here: clearing the browser’s data or losing the device loses them.'}
           </p>
           <div className="settings-actions">
             <Button variant="secondary" onClick={handleExport} fullWidth>
@@ -696,17 +731,14 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           </Button>
         </Card>
 
-        {message && (
-          <div className={`settings-message settings-message--${message.type}`}>
-            {message.text}
-          </div>
-        )}
+        {!showResetModal && messageBlock}
 
         <Card className="help-section">
           <button
             type="button"
             className="help-section-header"
             onClick={() => toggleHelpSection('installation')}
+            aria-expanded={openHelpSection === 'installation'}
           >
             <span className="help-icon">📱</span>
             <span className="help-section-title">Installation</span>
@@ -780,6 +812,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
             type="button"
             className="help-section-header"
             onClick={() => toggleHelpSection('security')}
+            aria-expanded={openHelpSection === 'security'}
           >
             <span className="help-icon">🔒</span>
             <span className="help-section-title">Security & Privacy</span>
@@ -812,6 +845,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
             type="button"
             className="help-section-header"
             onClick={() => toggleHelpSection('faq')}
+            aria-expanded={openHelpSection === 'faq'}
           >
             <span className="help-icon">❓</span>
             <span className="help-section-title">FAQ</span>
@@ -894,6 +928,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
         <Button variant="secondary" fullWidth onClick={handleExport} disabled={isResetting} data-testid="reset-backup">
           Export a Backup First
         </Button>
+        {messageBlock}
         <EraseConfirm value={resetConfirmation} onChange={setResetConfirmation} disabled={isResetting} />
       </Modal>
 

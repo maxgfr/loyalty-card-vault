@@ -25,6 +25,8 @@
   cursor: pointer;
   color: var(--color-text);
   padding: var(--space-xs);
+  min-width: 32px;
+  min-height: 32px;
   transition: color var(--transition-fast);
 }
 
@@ -38,6 +40,8 @@
   font-size: 1.25rem;
   font-weight: 600;
   color: var(--color-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .header-actions {

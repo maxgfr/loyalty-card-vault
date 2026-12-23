@@ -1,6 +1,15 @@
 import { useState, useCallback, useRef, useEffect, type RefObject } from 'react'
-import { BarcodeScanner, mapZXingFormat } from '../lib/scanner'
+import { BarcodeScanner, mapZXingFormat, readBarcodeFromPhoto } from '../lib/scanner'
 import type { ScanResult } from '../types'
+
+/** What to say when the camera does not open: only a refusal is one. */
+function cameraMessage(error: unknown): string {
+  const name = error instanceof Error || error instanceof DOMException ? error.name : ''
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found on this device'
+  if (name === 'NotReadableError' || name === 'AbortError') return 'The camera is in use by another app or tab'
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Camera permission denied'
+  return 'This browser does not give access to a camera'
+}
 
 export function useScanner() {
   const [isScanning, setIsScanning] = useState(false)
@@ -10,9 +19,12 @@ export function useScanner() {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([])
   const [selectedCamera, setSelectedCamera] = useState<string | undefined>(undefined)
   const scannerRef = useRef<BarcodeScanner | null>(null)
+  // Changes with every start and stop: a start that was waiting for the camera sees it was stopped
+  const runRef = useRef(0)
 
   useEffect(() => {
     return () => {
+      runRef.current++
       if (scannerRef.current) {
         scannerRef.current.stopScanning()
       }
@@ -46,9 +58,9 @@ export function useScanner() {
       }
 
       return true
-    } catch {
+    } catch (err) {
       setHasPermission(false)
-      setError('Camera permission denied')
+      setError(cameraMessage(err))
       return false
     }
   }, [])
@@ -57,6 +69,7 @@ export function useScanner() {
   const stopScanningRef = useRef<() => void>(() => {})
 
   const stopScanning = useCallback(() => {
+    runRef.current++
     if (scannerRef.current) {
       scannerRef.current.stopScanning()
       scannerRef.current = null
@@ -75,9 +88,11 @@ export function useScanner() {
       return
     }
 
+    const run = ++runRef.current
     try {
       const granted = await requestPermission()
-      if (!granted) return
+      // Stopped, or the page left, while the camera was asked for: it must not come on
+      if (!granted || run !== runRef.current || !videoRef.current) return
 
       scannerRef.current = new BarcodeScanner()
       setIsScanning(true)
@@ -118,6 +133,20 @@ export function useScanner() {
     }
   }, [requestPermission, selectedCamera])
 
+  const scanPhoto = useCallback(async (photo: Blob) => {
+    setError(null)
+    try {
+      const result = await readBarcodeFromPhoto(photo)
+      setLastResult({
+        text: result.getText(),
+        format: mapZXingFormat(result.getBarcodeFormat()),
+        timestamp: Date.now(),
+      })
+    } catch {
+      setError('No barcode was found in this photo. Try a closer, sharper one, or type the number in Add.')
+    }
+  }, [])
+
   return {
     isScanning,
     hasPermission,
@@ -129,5 +158,6 @@ export function useScanner() {
     startScanning,
     stopScanning,
     requestPermission,
+    scanPhoto,
   }
 }

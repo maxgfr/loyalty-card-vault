@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   detectBarcodeFormat,
+  formatForTyped,
   getStoreColor,
   generateColorFromString,
   getSmartDefaults,
@@ -31,6 +32,20 @@ describe('smart detection utilities', () => {
 
     it('should return null for empty string', () => {
       expect(detectBarcodeFormat('')).toBeNull()
+    })
+  })
+
+  describe('formatForTyped', () => {
+    it('picks a format that can be drawn with the number', () => {
+      expect(formatForTyped('4006381333931')).toBe('EAN_13')
+      expect(formatForTyped('96385074')).toBe('EAN_8')
+      // Not an EAN or a UPC: another check digit, or not enough digits
+      expect(formatForTyped('4006381333932')).toBe('CODE_128')
+      expect(formatForTyped('12345678')).toBe('CODE_128')
+      expect(formatForTyped('111111111111')).toBe('CODE_128')
+      expect(formatForTyped('012345')).toBe('CODE_128')
+      // CODE 128 has no such characters
+      expect(formatForTyped('Müller-42')).toBe('QR_CODE')
     })
   })
 

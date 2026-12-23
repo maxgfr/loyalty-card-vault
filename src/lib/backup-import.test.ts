@@ -124,6 +124,42 @@ describe('backups', () => {
     expect((await storage.getAllCards()).map(c => c.id)).toEqual(['a'])
   })
 
+  it('a card with damaged fields is restored in a form the app can show, what is no card is counted', async () => {
+    await storage.createVault('Secret123')
+    const damaged = { ...card('bad', '123'), name: null, color: 'red', tags: 'x', barcodeFormat: 'NOPE', notes: 1234, updatedAt: 'x' }
+    const old = { version: 1, exportedAt: 1, encrypted: false, cards: [card('ok', '111'), damaged, 'junk', { id: 'n' }] }
+    expect(await backup.importBackup(fileOf(JSON.stringify(old)))).toMatchObject({
+      success: true,
+      cardCount: 2,
+      invalidCount: 2,
+    })
+    const cards = await storage.getAllCards()
+    expect(cards).toHaveLength(2)
+    expect(cards.find(c => c.id === 'bad')).toMatchObject({
+      name: '123',
+      barcodeData: '123',
+      barcodeFormat: 'QR_CODE',
+      notes: '1234',
+    })
+    for (const c of cards) expect(typeof c.name).toBe('string')
+  })
+
+  it('a card already stored with a damaged field does not keep the others from showing', async () => {
+    await storage.createVault('Secret123')
+    await storage.saveCard({ ...card('bad', '123'), name: null } as unknown as LoyaltyCard)
+    await storage.saveCard(card('ok', '111'))
+    expect((await storage.getAllCards()).map(c => c.name).sort()).toEqual(['123', 'Card ok'])
+  })
+
+  it('says what a file is when it is not a backup', async () => {
+    await storage.createVault('Secret123')
+    const copy = await storage.exportEncryptedCopy()
+    const errorFor = async (text: string) => (await backup.importBackup(fileOf(text))).error
+    expect(await errorFor('hello')).toMatch(/not a backup of this app/)
+    expect(await errorFor(await readText(copy.blob))).toMatch(/Restore an Encrypted Copy/)
+    expect(await errorFor('{"version":9}')).toMatch(/damaged, or a newer version/)
+  })
+
   it('still imports the unencrypted backups of earlier versions, and seals them', async () => {
     await storage.createVault('Secret123')
     const old = { version: 1, exportedAt: 1, encrypted: false, cards: [card('x', '5012345678900')] }
