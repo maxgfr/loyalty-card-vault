@@ -16,6 +16,7 @@ import {
   getAllCards,
   disablePasskeyUnlock,
   enablePasskeyUnlock,
+  getPasskeyPlace,
   hasPasskeyUnlock,
   hasPassword,
   isDeviceRemembered,
@@ -25,8 +26,8 @@ import {
   WrongPasswordError,
 } from '../../lib/storage'
 import { passwordSchema } from '../../lib/validation'
-import { isPasskeyAvailable } from '../../lib/passkey'
-import { passkeyErrorMessage } from '../setup/passkeyMessages'
+import { FORMER_HOST, isPasskeyAvailable, type PasskeyPlace } from '../../lib/passkey'
+import { FORMER_PASSKEY_IN_SETTINGS, passkeyErrorMessage } from '../setup/passkeyMessages'
 import { createShareURL } from '../../lib/share-url'
 import { APP_VERSION } from '../../lib/version'
 import { resetSiteData } from '../../lib/site-reset'
@@ -79,6 +80,8 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   // How the vault opens on this device
   const [passkeyEnabled, setPasskeyEnabled] = useState(false)
   const [passkeyAvailable, setPasskeyAvailable] = useState(false)
+  /** A passkey of the app's former address can be replaced by one of this address */
+  const [passkeyPlace, setPasskeyPlace] = useState<PasskeyPlace>('here')
   const [deviceRemembered, setDeviceRemembered] = useState(false)
   const [showPasskeyModal, setShowPasskeyModal] = useState(false)
   const [passkeyPassword, setPasskeyPassword] = useState('')
@@ -107,14 +110,16 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     const currentSettings = await getSettings()
     setSettings(currentSettings)
     applyTheme(currentSettings.theme)
-    const [enrolled, available, remembered, withPassword] = await Promise.all([
+    const [enrolled, available, remembered, withPassword, place] = await Promise.all([
       hasPasskeyUnlock(),
       isPasskeyAvailable(),
       isDeviceRemembered(),
       hasPassword(),
+      getPasskeyPlace(),
     ])
     setPasskeyEnabled(enrolled)
     setPasskeyAvailable(available)
+    setPasskeyPlace(place)
     setDeviceRemembered(remembered)
     setVaultHasPassword(withPassword)
   }, [])
@@ -170,6 +175,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     try {
       await enablePasskeyUnlock(passkeyPassword)
       setPasskeyEnabled(true)
+      setPasskeyPlace('here')
       closePasskeyModal()
       setMessage({ type: 'success', text: 'Biometric unlock is on' })
     } catch (err) {
@@ -234,9 +240,13 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     try {
       await enablePasskeyUnlock()
       setPasskeyEnabled(true)
+      setPasskeyPlace('here')
       setMessage({
         type: 'success',
-        text: 'Biometric unlock is on. Choose “Ask to Unlock Again” to be asked for it when the app opens.',
+        text:
+          passkeyPlace === 'here'
+            ? 'Biometric unlock is on. Choose “Ask to Unlock Again” to be asked for it when the app opens.'
+            : 'The passkey made for this address now opens your vault.',
       })
     } catch (err) {
       const text = passkeyErrorMessage(err)
@@ -262,7 +272,10 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
       setMessage({ type: 'success', text: wasSet ? 'Password changed' : 'Password set' })
     } catch (err) {
       // Dismissed prompt: stay in the dialog
-      const text = err instanceof WrongPasswordError ? 'Wrong current password' : passkeyErrorMessage(err)
+      const text =
+        err instanceof WrongPasswordError
+          ? 'Wrong current password'
+          : (passkeyErrorMessage(err) ?? (passkeyPlace === 'here' ? null : FORMER_PASSKEY_IN_SETTINGS))
       if (text) setPasswordError(text)
     } finally {
       setIsSavingPassword(false)
@@ -683,6 +696,24 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
             How the app opens on this device.{vaultHasPassword ? ' Your password always works.' : ''}
           </p>
           <div className="settings-actions">
+            {passkeyEnabled && passkeyPlace !== 'here' && passkeyAvailable && (
+              <>
+                <p className="settings-section-description">
+                  {passkeyPlace === 'former'
+                    ? `Your passkey belongs to ${FORMER_HOST}, the former address of the app.`
+                    : `If you made your passkey at ${FORMER_HOST}, the former address of the app, it only works there.`}{' '}
+                  One made for this address replaces it.
+                </p>
+                <Button
+                  variant="secondary"
+                  onClick={vaultHasPassword ? () => setShowPasskeyModal(true) : handleEnablePasskeyWithoutPassword}
+                  loading={!vaultHasPassword && isEnablingPasskey}
+                  fullWidth
+                >
+                  Make a Passkey for This Address
+                </Button>
+              </>
+            )}
             {passkeyEnabled ? (
               (vaultHasPassword || deviceRemembered) && (
                 <Button variant="secondary" onClick={handleDisablePasskey} fullWidth>

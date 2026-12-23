@@ -2,13 +2,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { UnlockPage } from './UnlockPage'
 import * as storage from '../../lib/storage'
+import * as passkey from '../../lib/passkey'
 
 vi.mock('../../lib/storage', async importOriginal => {
   const actual = await importOriginal<typeof import('../../lib/storage')>()
   return {
     ...actual,
     clearAllData: vi.fn(async () => {}),
+    enablePasskeyUnlock: vi.fn(async () => {}),
     exportEncryptedCopy: vi.fn(async () => ({ blob: new Blob(['{}']), skipped: 0 })),
+    getPasskeyPlace: vi.fn(async () => 'here'),
     hasPasskeyUnlock: vi.fn(async () => false),
     hasPassword: vi.fn(async () => true),
     isVaultFormatSupported: vi.fn(async () => true),
@@ -17,6 +20,11 @@ vi.mock('../../lib/storage', async importOriginal => {
   }
 })
 vi.mock('../../lib/backup', () => ({ downloadBackup: vi.fn() }))
+vi.mock('../../lib/passkey', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../lib/passkey')>()),
+  isPasskeyAvailable: vi.fn(async () => true),
+  openFormerAddress: vi.fn(),
+}))
 
 describe('UnlockPage', () => {
   beforeEach(() => {
@@ -103,5 +111,59 @@ describe('UnlockPage', () => {
     expect(await screen.findByTestId('encrypted-copy-skipped')).toHaveTextContent(
       '2 records could not be put in the copy: erasing deletes them for good.'
     )
+  })
+
+  describe('a vault copied from the former address, with its passkey only', () => {
+    const address = { ask: vi.fn(), close: vi.fn() }
+    const former = () => screen.findByRole('button', { name: 'Unlock with My maxgfr.github.io Passkey' })
+
+    beforeEach(() => {
+      vi.mocked(storage.hasPassword).mockResolvedValue(false)
+      vi.mocked(storage.hasPasskeyUnlock).mockResolvedValue(true)
+      vi.mocked(storage.getPasskeyPlace).mockResolvedValue('unknown')
+      vi.mocked(passkey.openFormerAddress).mockReturnValue(address)
+    })
+
+    it('asks for nothing by itself, and opens the window of that address in the click', async () => {
+      const onUnlock = vi.fn()
+      render(<UnlockPage onUnlock={onUnlock} onErased={vi.fn()} />)
+      const button = await former()
+      expect(storage.unlockWithPasskey).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'I Made My Passkey at This Address' })).toBeInTheDocument()
+
+      fireEvent.click(button)
+      // Nothing awaited since the click: the browser would block it
+      expect(passkey.openFormerAddress).toHaveBeenCalledOnce()
+      fireEvent.click(await screen.findByRole('button', { name: 'Make a Passkey for This Address' }))
+      await waitFor(() => expect(onUnlock).toHaveBeenCalledOnce())
+      expect(storage.unlockWithPasskey).toHaveBeenCalledWith(address.ask)
+      expect(address.close).toHaveBeenCalledOnce()
+      expect(storage.enablePasskeyUnlock).toHaveBeenCalledOnce()
+    })
+
+    it('opens without a new passkey when it is declined or not made', async () => {
+      vi.mocked(storage.getPasskeyPlace).mockResolvedValue('former')
+      vi.mocked(storage.enablePasskeyUnlock).mockRejectedValueOnce(new passkey.PasskeyCancelledError())
+      const onUnlock = vi.fn()
+      render(<UnlockPage onUnlock={onUnlock} onErased={vi.fn()} />)
+      fireEvent.click(await former())
+      expect(screen.queryByTestId('passkey-unlock')).not.toBeInTheDocument()
+      fireEvent.click(await screen.findByRole('button', { name: 'Make a Passkey for This Address' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('The one you have still works')
+      expect(onUnlock).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Not Now' }))
+      expect(onUnlock).toHaveBeenCalledOnce()
+    })
+
+    it('says so when the window is blocked, and stays locked', async () => {
+      vi.mocked(passkey.openFormerAddress).mockImplementation(() => {
+        throw new passkey.PopupBlockedError()
+      })
+      const onUnlock = vi.fn()
+      render(<UnlockPage onUnlock={onUnlock} onErased={vi.fn()} />)
+      fireEvent.click(await former())
+      expect(await screen.findByRole('alert')).toHaveTextContent('The browser blocked the window of maxgfr.github.io')
+      expect(onUnlock).not.toHaveBeenCalled()
+    })
   })
 })

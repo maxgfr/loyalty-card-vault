@@ -3,12 +3,15 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPage } from './SettingsPage'
 import * as storage from '../../lib/storage'
 import * as backup from '../../lib/backup'
+import * as passkey from '../../lib/passkey'
 
 vi.mock('../../lib/storage', async importOriginal => ({
   ...(await importOriginal<typeof import('../../lib/storage')>()),
   clearAllData: vi.fn(async () => {}),
   countUnreadableCards: vi.fn(async () => 0),
+  enablePasskeyUnlock: vi.fn(async () => {}),
   exportEncryptedCopy: vi.fn(async () => ({ blob: new Blob(['{}']), skipped: 0 })),
+  getPasskeyPlace: vi.fn(async () => 'here'),
   getSettings: vi.fn(async () => ({ useEncryption: true, theme: 'auto', defaultBarcodeFormat: 'QR_CODE' })),
   hasPasskeyUnlock: vi.fn(async () => false),
   hasPassword: vi.fn(async () => true),
@@ -77,5 +80,25 @@ describe('SettingsPage: a backup before a reset', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('not complete. 1 record of this vault cannot be read')
     expect(backup.downloadBackup).toHaveBeenCalledOnce()
+  })
+})
+
+describe('SettingsPage: a passkey made at the former address', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  })
+
+  it('can be replaced by one made for this address', async () => {
+    vi.mocked(storage.hasPasskeyUnlock).mockResolvedValueOnce(true)
+    vi.mocked(storage.hasPassword).mockResolvedValueOnce(false)
+    vi.mocked(storage.getPasskeyPlace).mockResolvedValueOnce('former')
+    vi.mocked(passkey.isPasskeyAvailable).mockResolvedValueOnce(true)
+    render(<SettingsPage onBack={vi.fn()} onRefreshCards={vi.fn()} onLock={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a Passkey for This Address' }))
+
+    expect(await screen.findByText('The passkey made for this address now opens your vault.')).toBeInTheDocument()
+    expect(storage.enablePasskeyUnlock).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button', { name: 'Make a Passkey for This Address' })).not.toBeInTheDocument()
   })
 })

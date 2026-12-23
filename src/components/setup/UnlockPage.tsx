@@ -7,7 +7,9 @@ import { EraseConfirm } from '../ui/EraseConfirm'
 import { CHECK_THE_FILE, copySkippedMessage, isEraseConfirmed } from '../ui/eraseConfirmation'
 import {
   clearAllData,
+  enablePasskeyUnlock,
   exportEncryptedCopy,
+  getPasskeyPlace,
   hasPasskeyUnlock,
   hasPassword,
   isVaultFormatSupported,
@@ -18,10 +20,22 @@ import {
   WrongPasswordError,
 } from '../../lib/storage'
 import { downloadBackup } from '../../lib/backup'
+import { FORMER_HOST, isPasskeyAvailable, openFormerAddress, type PasskeyPlace } from '../../lib/passkey'
 import { updateApp } from '../../lib/app-update'
 import { passwordSchema } from '../../lib/validation'
 import { passkeyErrorMessage } from './passkeyMessages'
 import './SetupPage.css'
+
+/** To call in the click itself: the window of the former address is blocked otherwise. */
+async function unlockAt(place: 'here' | 'former'): Promise<void> {
+  if (place === 'here') return unlockWithPasskey()
+  const address = openFormerAddress()
+  try {
+    await unlockWithPasskey(address.ask)
+  } finally {
+    address.close()
+  }
+}
 
 interface UnlockPageProps {
   onUnlock: () => void
@@ -50,18 +64,24 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   const [unsupported, setUnsupported] = useState(false)
   const [isPasskeyUnlocking, setIsPasskeyUnlocking] = useState(false)
   const passkeyPrompted = useRef(false)
+  /** Where the passkey was made: only the former address of the app can ask for one made there */
+  const [passkeyPlace, setPasskeyPlace] = useState<PasskeyPlace>('here')
+  // Unlocked with the passkey of the former address: one for this address is offered
+  const [offeringPasskey, setOfferingPasskey] = useState(false)
+  const [isMakingPasskey, setIsMakingPasskey] = useState(false)
   // Forgotten password: unlocked with the passkey, a new password is chosen
   const [choosingPassword, setChoosingPassword] = useState(false)
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [isSavingPassword, setIsSavingPassword] = useState(false)
 
-  const handlePasskey = useCallback(async () => {
+  const handlePasskey = useCallback(async (place: 'here' | 'former' = 'here') => {
     setError('')
     setIsPasskeyUnlocking(true)
     try {
-      await unlockWithPasskey()
-      onUnlock()
+      await unlockAt(place)
+      if (place === 'former' && (await isPasskeyAvailable())) setOfferingPasskey(true)
+      else onUnlock()
     } catch (err) {
       if (err instanceof UnsupportedVaultError) setUnsupported(true)
       else setError(passkeyErrorMessage(err) ?? '')
@@ -74,12 +94,14 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   // (some browsers want one), the button stays.
   useEffect(() => {
     let active = true
-    Promise.all([hasPasskeyUnlock(), hasPassword(), isVaultFormatSupported()])
-      .then(([passkey, withPassword, supported]) => {
+    Promise.all([hasPasskeyUnlock(), hasPassword(), isVaultFormatSupported(), getPasskeyPlace()])
+      .then(([passkey, withPassword, supported, place]) => {
         if (!active) return
         setMethods({ passkey, password: withPassword })
         setUnsupported(!supported)
-        if (supported && passkey && promptPasskey && !passkeyPrompted.current) {
+        setPasskeyPlace(place)
+        // Elsewhere, or perhaps: no prompt that may find nothing, the buttons say which is which
+        if (supported && passkey && place === 'here' && promptPasskey && !passkeyPrompted.current) {
           passkeyPrompted.current = true
           handlePasskey()
         }
@@ -110,11 +132,24 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
     }
   }
 
-  const handleResetWithPasskey = async () => {
+  const handleMakePasskey = async () => {
+    setError('')
+    setIsMakingPasskey(true)
+    try {
+      await enablePasskeyUnlock()
+      onUnlock()
+    } catch (err) {
+      setError(passkeyErrorMessage(err) ?? 'No passkey was made. The one you have still works.')
+    } finally {
+      setIsMakingPasskey(false)
+    }
+  }
+
+  const handleResetWithPasskey = async (place: 'here' | 'former') => {
     setError('')
     setIsPasskeyUnlocking(true)
     try {
-      await unlockWithPasskey()
+      await unlockAt(place)
       setShowForgot(false)
       setChoosingPassword(true)
     } catch (err) {
@@ -274,18 +309,81 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
     )
   }
 
-  const passkeyButton = methods.passkey && (
-    <Button
-      type="button"
-      variant="primary"
-      fullWidth
-      loading={isPasskeyUnlocking}
-      onClick={handlePasskey}
-      data-testid="passkey-unlock"
-    >
-      Unlock with Biometrics
-    </Button>
+  if (offeringPasskey) {
+    return (
+      <div className="setup-page">
+        <div className="setup-content">
+          <div className="setup-header">
+            <h1 className="setup-title">Your Cards Are Open</h1>
+            <p className="setup-subtitle">One more step, once</p>
+          </div>
+
+          <Card className="setup-card">
+            <div className="setup-form" data-testid="offer-passkey">
+              <p className="setup-info-description">
+                Your passkey still belongs to {FORMER_HOST}. Make one for this address, and the window of the
+                former one is no longer needed. The passkey you have is replaced only once the new one is saved.
+              </p>
+              {error && <p className="setup-error" role="alert">{error}</p>}
+              <Button type="button" variant="primary" fullWidth loading={isMakingPasskey} onClick={handleMakePasskey}>
+                Make a Passkey for This Address
+              </Button>
+              <Button type="button" variant="ghost" fullWidth disabled={isMakingPasskey} onClick={onUnlock}>
+                Not Now
+              </Button>
+            </div>
+          </Card>
+        </div>
+      </div>
+    )
+  }
+
+  /** One button, or two when it is not known which address the passkey belongs to */
+  const passkeyButtons = (
+    onPress: (place: 'here' | 'former') => void,
+    testId: string,
+    labels: { here: string; former: string }
+  ) => (
+    <>
+      {passkeyPlace !== 'here' && (
+        <>
+          <p className="setup-info-description">
+            {passkeyPlace === 'former'
+              ? `The passkey of this vault belongs to ${FORMER_HOST}, the former address of the app. A window of that address opens to ask for it.`
+              : `The app used to be at ${FORMER_HOST}. If you made your passkey there, a window of that address opens to ask for it.`}
+          </p>
+          <Button
+            type="button"
+            variant="primary"
+            fullWidth
+            loading={isPasskeyUnlocking}
+            onClick={() => onPress('former')}
+            data-testid={`${testId}-former`}
+          >
+            {labels.former}
+          </Button>
+        </>
+      )}
+      {passkeyPlace !== 'former' && (
+        <Button
+          type="button"
+          variant={passkeyPlace === 'here' ? 'primary' : 'secondary'}
+          fullWidth
+          loading={isPasskeyUnlocking}
+          onClick={() => onPress('here')}
+          data-testid={testId}
+        >
+          {passkeyPlace === 'here' ? labels.here : 'I Made My Passkey at This Address'}
+        </Button>
+      )}
+    </>
   )
+  const passkeyButton =
+    methods.passkey &&
+    passkeyButtons(place => void handlePasskey(place), 'passkey-unlock', {
+      here: 'Unlock with Biometrics',
+      former: `Unlock with My ${FORMER_HOST} Passkey`,
+    })
 
   return (
     <div className="setup-page">
@@ -386,15 +484,10 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
             <p>
               Unlock with biometrics, then choose a new password: your cards are kept.
             </p>
-            <Button
-              variant="primary"
-              fullWidth
-              loading={isPasskeyUnlocking}
-              onClick={handleResetWithPasskey}
-              data-testid="reset-with-passkey"
-            >
-              Reset with Biometrics
-            </Button>
+            {passkeyButtons(place => void handleResetWithPasskey(place), 'reset-with-passkey', {
+              here: 'Reset with Biometrics',
+              former: `Reset with My ${FORMER_HOST} Passkey`,
+            })}
             <p>
               Without biometrics, the password cannot be recovered. You can erase the vault and start over,
               then import a backup if you have one (it opens with the password it was exported with).

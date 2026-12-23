@@ -331,6 +331,96 @@ describe('vault storage', () => {
       expect((await next.getAllCards()).map(c => c.id)).toEqual(['a'])
     })
 
+    describe('a vault copied from the former address of the app, with its passkey', () => {
+      const FORMER_PRF = new Uint8Array(32).fill(7).buffer
+      const askFormer = vi.fn(async () => FORMER_PRF.slice(0))
+      const record = async () => {
+        const db = await openDB('loyalty-card-vault', 1)
+        const found = await db.get('settings', 'passkey')
+        db.close()
+        return found
+      }
+
+      /** What 1.17 and earlier wrote there: no address noted. The passkeys here are others. */
+      async function copied(password?: string) {
+        if (password) {
+          await storage.createVault(password)
+          await storage.enablePasskeyUnlock(password)
+        } else {
+          await storage.createVaultWithPasskey()
+        }
+        await storage.saveCard(card('a', '4006381333931'))
+        const db = await openDB('loyalty-card-vault', 1)
+        const { rpId, ...before } = await db.get('settings', 'passkey')
+        expect(rpId).toBe(window.location.hostname)
+        await db.put('settings', before, 'passkey')
+        db.close()
+        askFormer.mockClear()
+        passkey.prf = new Uint8Array(32).fill(9).buffer
+        vi.stubGlobal('location', { hostname: 'loyalty-card-vault.maxgfr.fr' })
+        return relaunch()
+      }
+      afterEach(() => vi.unstubAllGlobals())
+
+      it('opens with the passkey asked for there, then asks for nothing here', async () => {
+        let next = await copied()
+        expect(await next.getPasskeyPlace()).toBe('unknown')
+        await next.unlockWithPasskey(askFormer)
+        expect((await next.getAllCards()).map(c => c.barcodeData)).toEqual(['4006381333931'])
+
+        next = await relaunch()
+        expect(await next.getPasskeyPlace()).toBe('former')
+        await expect(next.unlockWithPasskey()).rejects.toThrow('This passkey belongs to the former address of the app')
+        await next.unlockWithPasskey(askFormer)
+        expect(await next.getAllCards()).toHaveLength(1)
+      })
+
+      it.each([undefined, 'Secret123'])('gets a passkey of this address, which opens it alone (password: %s)', async password => {
+        let next = await copied(password)
+        await next.unlockWithPasskey(askFormer)
+        await next.enablePasskeyUnlock()
+        expect(await next.getPasskeyPlace()).toBe('here')
+
+        next = await relaunch()
+        await next.unlockWithPasskey()
+        expect((await next.getAllCards()).map(c => c.barcodeData)).toEqual(['4006381333931'])
+        expect(askFormer).toHaveBeenCalledOnce()
+      })
+
+      it('keeps its passkey when the new one cannot be stored', async () => {
+        let next = await copied()
+        await next.unlockWithPasskey(askFormer)
+        const before = await record()
+        const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+          throw new DOMException('Full', 'QuotaExceededError')
+        })
+        await expect(next.enablePasskeyUnlock()).rejects.toThrow('Full')
+        put.mockRestore()
+        expect(await record()).toEqual(before)
+        next = await relaunch()
+        await next.unlockWithPasskey(askFormer)
+        expect(await next.getAllCards()).toHaveLength(1)
+      })
+
+      it('a password alone does not hand the vault to a new passkey without being typed', async () => {
+        const next = await copied('Secret123')
+        await next.unlockVault('Secret123')
+        await expect(next.enablePasskeyUnlock()).rejects.toBeInstanceOf(next.WrongPasswordError)
+        await next.enablePasskeyUnlock('Secret123')
+        expect(await next.getPasskeyPlace()).toBe('here')
+      })
+
+      it('one made at this address by an earlier version opens as before, and is noted so', async () => {
+        let next = await copied()
+        passkey.prf = FORMER_PRF.slice(0)
+        await next.unlockWithPasskey()
+        next = await relaunch()
+        expect(await next.getPasskeyPlace()).toBe('here')
+        await next.unlockWithPasskey()
+        await expect(next.enablePasskeyUnlock()).rejects.toThrow('already opens with its passkey')
+      })
+    })
+
     it('a forgotten password: unlocked with the passkey, a new one is set, cards kept', async () => {
       await storage.createVault('Forgotten1')
       await storage.saveCard(card('a', '4006381333931'))

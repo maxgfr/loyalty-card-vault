@@ -32,7 +32,15 @@ import {
   legacyUnseal,
   type LegacySealed,
 } from './legacy-crypto'
-import { createPasskey, getPrfOutput } from './passkey'
+import {
+  createPasskey,
+  FORMER_HOST,
+  getPrfOutput,
+  PasskeyElsewhereError,
+  placeOfPasskey,
+  type AskPasskey,
+  type PasskeyPlace,
+} from './passkey'
 import { sortByRecentUse } from './card-order'
 import { repairCard } from './validation'
 
@@ -137,21 +145,25 @@ interface LegacyVaultMeta {
   check: LegacySealed
 }
 
-/** A passkey that opens the vault: the data key, sealed under HKDF of its PRF output. */
-export interface PasskeyRecord {
-  version: 2
+/** Which passkey to ask for. */
+interface PasskeyRef {
   /** Base64 of the credential's raw id */
   credentialId: string
   /** Base64 of the salt the PRF is evaluated with */
   prfSalt: string
+  /** The host the passkey was made at, the only one it answers. Absent from the records of 1.17 and earlier */
+  rpId?: string
+}
+
+/** A passkey that opens the vault: the data key, sealed under HKDF of its PRF output. */
+export interface PasskeyRecord extends PasskeyRef {
+  version: 2
   wrapped: SealedData
 }
 
 /** The 1.12 passkey record: the 1.12 key's raw bytes, sealed with AES-GCM under HKDF of the PRF output. */
-interface LegacyPasskeyRecord {
+interface LegacyPasskeyRecord extends PasskeyRef {
   version: 1
-  credentialId: string
-  prfSalt: string
   wrapped: LegacySealed
 }
 
@@ -760,11 +772,13 @@ async function registerPasskey(key: Key): Promise<{ record: PasskeyRecord; prfKe
   const { credentialId, prfOutput } = await createPasskey(prfSalt)
   const prfKey = await keyFromPrf(prfOutput)
   wipe(prfOutput)
-  return { record: await passkeyRecord(credentialId, arrayBufferToBase64(prfSalt), prfKey, key), prfKey }
+  const passkey = { credentialId, prfSalt: arrayBufferToBase64(prfSalt), rpId: location.hostname }
+  return { record: await passkeyRecord(passkey, prfKey, key), prfKey }
 }
 
-async function passkeyRecord(credentialId: string, prfSalt: string, prfKey: Key, key: Key): Promise<PasskeyRecord> {
-  return { version: 2, credentialId, prfSalt, wrapped: await wrapKey(prfKey, key, PASSKEY_CONTEXT) }
+async function passkeyRecord({ credentialId, prfSalt, rpId }: PasskeyRef, prfKey: Key, key: Key): Promise<PasskeyRecord> {
+  const wrapped = await wrapKey(prfKey, key, PASSKEY_CONTEXT)
+  return { version: 2, credentialId, prfSalt, ...(rpId === undefined ? {} : { rpId }), wrapped }
 }
 
 /** What the passkey's PRF output opens: the data key (version 2), or the 1.12 key (version 1). */
@@ -772,9 +786,13 @@ type PasskeyOpening =
   | { version: 2; prfKey: Key; key: Key }
   | { version: 1; prfOutput: ArrayBuffer; legacyKey: CryptoKey }
 
-/** Asks for the passkey and opens `record` with its PRF output. @throws PasskeyMismatchError */
-async function promptPasskey(record: AnyPasskeyRecord): Promise<PasskeyOpening> {
-  const prfOutput = await getPrfOutput(record.credentialId, base64ToArrayBuffer(record.prfSalt))
+/**
+ * Asks for the passkey (with `askFormer`, at the former address) and opens `record` with its PRF output.
+ * @throws PasskeyMismatchError, PasskeyElsewhereError (nothing is asked then)
+ */
+async function promptPasskey(record: AnyPasskeyRecord, askFormer?: AskPasskey): Promise<PasskeyOpening> {
+  if (!askFormer && placeOfPasskey(record.rpId) === 'former') throw new PasskeyElsewhereError()
+  const prfOutput = await (askFormer ?? getPrfOutput)(record.credentialId, base64ToArrayBuffer(record.prfSalt))
   if (record.version === 1) {
     let raw: Uint8Array<ArrayBuffer> | undefined
     try {
@@ -950,7 +968,7 @@ async function migrateLegacyVault(old: LegacyVaultMeta, legacyKey: CryptoKey, wa
   let prfKey: Key | undefined
   if (way.by === 'passkey') {
     prfKey = await keyFromPrf(way.prfOutput)
-    const upgraded = await passkeyRecord(way.record.credentialId, way.record.prfSalt, prfKey, key)
+    const upgraded = await passkeyRecord(way.record, prfKey, key)
     writes.push({ store: SETTINGS_STORE, key: PASSKEY_KEY, value: upgraded })
   }
 
@@ -1328,18 +1346,28 @@ export async function hasPasskeyUnlock(): Promise<boolean> {
   return (await getPasskeyRecord()) !== undefined
 }
 
+/** Where the vault's passkey was made: one of the former address is asked for there. */
+export async function getPasskeyPlace(): Promise<PasskeyPlace> {
+  return placeOfPasskey((await getPasskeyRecord())?.rpId)
+}
+
 /**
- * Registers a passkey that unlocks the vault. With a password, it is asked again to confirm who
- * asks (a password still in the 1.12 format moves to Argon2id on the way).
+ * Registers a passkey that unlocks the vault, in place of one made at the former address if there is
+ * one: its record is only replaced by the write that stores the new one. With a password, it is
+ * asked again to confirm who asks, unless the passkey just unlocked the vault (a password still in
+ * the 1.12 format moves to Argon2id on the way).
  * @throws VaultLockedError, WrongPasswordError, PasskeyUnsupportedError, PasskeyCancelledError
  */
 export async function enablePasskeyUnlock(password?: string): Promise<void> {
   const current = unlocked()
   const before = current.meta
   let meta = before
+  const stored = await readSettings([PASSKEY_KEY])
+  const replaced = parsePasskeyRecord(stored.get(PASSKEY_KEY))
+  const moves = replaced !== undefined && placeOfPasskey(replaced.rpId) !== 'here'
   if (!hasPasswordMeta(meta)) {
-    if (await getPasskeyRecord()) throw new Error('This vault already opens with its passkey')
-  } else {
+    if (replaced && !moves) throw new Error('This vault already opens with its passkey')
+  } else if (!moves || !current.prfKey) {
     const confirmed = password !== undefined ? await keyFromPassword(meta, password) : null
     if (!confirmed) throw new WrongPasswordError()
     wipe(confirmed)
@@ -1355,7 +1383,7 @@ export async function enablePasskeyUnlock(password?: string): Promise<void> {
         { store: SETTINGS_STORE, key: PASSKEY_KEY, value: record },
         { store: SETTINGS_STORE, key: VAULT_KEY, value: meta },
       ],
-      { meta: before }
+      { meta: before, settings: stored }
     )
   } catch (error) {
     wipe(prfKey)
@@ -1394,16 +1422,19 @@ async function resealCards(oldKey: Key, newKey: Key, snapshot: CardsSnapshot): P
 /**
  * Unlocks the vault with its passkey (the system prompt shows). A 1.12 vault is moved to the
  * current format first, and a 1.12 passkey record is sealed again under the data key.
- * @throws PasskeyMismatchError, PasskeyUnsupportedError, PasskeyCancelledError, or the failure of
- * the move (nothing changes then)
+ * `askFormer` (from `openFormerAddress()`) asks for a passkey made at the former address. The place
+ * that opened the vault is noted when it was not known.
+ * @throws PasskeyMismatchError, PasskeyUnsupportedError, PasskeyCancelledError, PasskeyElsewhereError,
+ * or the failure of the move (nothing changes then)
  */
-export async function unlockWithPasskey(): Promise<void> {
+export async function unlockWithPasskey(askFormer?: AskPasskey): Promise<void> {
   const stored = await readMeta()
-  const record = await getPasskeyRecord()
-  if (!stored || !record) throw new Error('No passkey to unlock with')
+  const found = await getPasskeyRecord()
+  if (!stored || !found) throw new Error('No passkey to unlock with')
   if (stored.format === 'unknown') throw new UnsupportedVaultError()
 
-  const opening = await promptPasskey(record)
+  const opening = await promptPasskey(found, askFormer)
+  const record = { ...found, rpId: found.rpId ?? (askFormer ? FORMER_HOST : location.hostname) }
   if (stored.format === 1) {
     if (opening.version !== 1 || record.version !== 1 || !(await opensLegacyVault(opening.legacyKey, stored.meta))) {
       if (opening.version === 2) wipe(opening.key, opening.prfKey)
@@ -1430,7 +1461,17 @@ export async function unlockWithPasskey(): Promise<void> {
       if (!opens) wipe(opening.key, opening.prfKey)
     }
     if (!opens) throw new PasskeyMismatchError()
-    openSession(await withoutStaleBridge({ key: opening.key, meta, prfKey: opening.prfKey }))
+    const opened = await withoutStaleBridge({ key: opening.key, meta, prfKey: opening.prfKey })
+    openSession(opened)
+    if (placeOfPasskey(found.rpId) === 'unknown') {
+      try {
+        const note = [{ store: SETTINGS_STORE, key: PASSKEY_KEY, value: record }] satisfies Write[]
+        await writeForSession(opened, note, { settings: new Map([[PASSKEY_KEY, found]]) })
+      } catch (error) {
+        // The vault is open all the same: noted next time
+        console.error('Failed to note where the passkey was made:', error)
+      }
+    }
     return
   }
 
@@ -1449,7 +1490,7 @@ export async function unlockWithPasskey(): Promise<void> {
   const workingKey = new Uint8Array(key)
   const workingPrfKey = new Uint8Array(prfKey)
   try {
-    const upgraded = await passkeyRecord(record.credentialId, record.prfSalt, workingPrfKey, workingKey)
+    const upgraded = await passkeyRecord(record, workingPrfKey, workingKey)
     const pruned = pruneBridge(meta, upgraded)
     await writeForSession(
       opened,
@@ -1588,7 +1629,7 @@ export async function setVaultPassword(newPassword: string, currentPassword?: st
         settingsWrites.push({
           store: SETTINGS_STORE,
           key: PASSKEY_KEY,
-          value: await passkeyRecord(found.credentialId, found.prfSalt, prfKey, key),
+          value: await passkeyRecord(found, prfKey, key),
         })
       }
       // The device key follows the new key, when it opened the vault ("don't ask", no lock)
