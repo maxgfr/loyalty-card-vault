@@ -15,3 +15,53 @@ reason = "minimatch 10.2.6 via workbox-build 7.4.1 > glob 11.1.0, and minimatch 
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-03-04T00:00:00Z
 reason = "minimatch 10.2.6 via workbox-build 7.4.1 > glob 11.1.0, and minimatch 9.0.9 via js-beautify 1.15.4 (editorconfig 1.0.7, glob 10.5.0); dev/build tooling only (not shipped). Fix needs minimatch 11, which those parents do not support. Added 2026-12-04."
+
+[[IgnoredVulns]]
+id = "GHSA-2xp8-p559-r942"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "css-what 6.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs css-what 8.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-4x64-245j-54h4"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "css-what 6.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs css-what 8.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-9j36-46c5-8qff"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "css-what 6.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs css-what 8.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-42h4-gpjh-8xhf"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "domutils 3.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs domutils 4.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-5pwf-qwq7-cwxj"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "domutils 3.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs domutils 4.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-67qx-9g9r-35qr"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "domutils 3.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs domutils 4.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-f3vc-4w2g-4762"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "domutils 3.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs domutils 4.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-pvqx-4ghw-x6gp"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "domutils 3.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs domutils 4.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-qx47-vpjg-465w"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "domutils 3.2.2 via cheerio 1.2.0 (cheerio-select 2.1.0, css-select 5.2.2) via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs domutils 4.1, which css-select 7 brings and cheerio 1.2.0, the latest, does not support. Added 2026-12-23."
+
+[[IgnoredVulns]]
+id = "GHSA-wp8c-jm64-5g84"
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "parse5 7.3.0 via cheerio 1.2.0 via pwa-asset-generator 8.1.7, run by hand to make the icons (not shipped, and it only parses our own HTML); fix needs parse5 8.1.1, which cheerio 1.2.0 (^7.3.0), the latest, does not support. jsdom has it. Added 2026-12-23."
