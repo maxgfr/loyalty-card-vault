@@ -1,3 +1,9 @@
+## [1.16.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.15.0...v1.16.0) (2026-12-23)
+
+### Features
+
+* describe the site to search engines ([58a36a5](https://github.com/maxgfr/loyalty-card-vault/commit/58a36a52a3362b9cba3a4be415c0b5c60e58ce02))
+
 ## [1.15.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.8...v1.15.0) (2026-12-23)
 
 ### Features
