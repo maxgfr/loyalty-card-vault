@@ -60,6 +60,9 @@ describe('UnlockPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save an Encrypted Copy' }))
     await waitFor(() => expect(storage.exportEncryptedCopy).toHaveBeenCalledOnce())
 
+    await screen.findByTestId('encrypted-copy-started')
+
+    fireEvent.click(screen.getByTestId('erase-file-checked'))
     fireEvent.change(screen.getByTestId('erase-confirm'), { target: { value: 'delete' } })
     expect(erase).toBeDisabled()
     fireEvent.change(screen.getByTestId('erase-confirm'), { target: { value: ' erase ' } })
@@ -67,6 +70,27 @@ describe('UnlockPage', () => {
     fireEvent.click(erase)
     await waitFor(() => expect(onErased).toHaveBeenCalledOnce())
     expect(storage.clearAllData).toHaveBeenCalledOnce()
+  })
+
+  it('never says that the copy is saved, and does not erase until the file is said to be checked', async () => {
+    render(<UnlockPage onUnlock={vi.fn()} onErased={vi.fn()} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Forgot your password?' }))
+    const erase = screen.getByRole('button', { name: 'Erase All Cards' })
+    // Ticked too early: the download asked for afterwards may be cancelled
+    fireEvent.click(screen.getByTestId('erase-file-checked'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save an Encrypted Copy' }))
+    expect(await screen.findByTestId('encrypted-copy-started')).toHaveTextContent(
+      'Download started. The app cannot see whether the file was saved'
+    )
+    expect(screen.queryByText(/Copy Saved/)).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByTestId('erase-confirm'), { target: { value: 'ERASE' } })
+    expect(erase).toBeDisabled()
+    fireEvent.click(erase)
+    expect(storage.clearAllData).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('erase-file-checked'))
+    expect(erase).toBeEnabled()
   })
 
   it('tells how many records the encrypted copy could not hold', async () => {

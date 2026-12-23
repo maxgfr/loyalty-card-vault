@@ -30,7 +30,7 @@ import { APP_VERSION } from '../../lib/version'
 import { resetSiteData } from '../../lib/site-reset'
 import { updateApp } from '../../lib/app-update'
 import { EraseConfirm } from '../ui/EraseConfirm'
-import { isEraseConfirmed } from '../ui/eraseConfirmation'
+import { CHECK_THE_FILE, isEraseConfirmed } from '../ui/eraseConfirmation'
 import type { AppSettings } from '../../types'
 import './SettingsPage.css'
 
@@ -58,6 +58,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   const [isSharing, setIsSharing] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
   const [resetConfirmation, setResetConfirmation] = useState('')
+  const [fileChecked, setFileChecked] = useState(false)
   const [isUpdating, setIsUpdating] = useState(false)
   const [openHelpSection, setOpenHelpSection] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -265,12 +266,14 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   }
 
   const exportWith = async (password?: string) => {
+    // Ticked before this download: it says nothing about this file
+    setFileChecked(false)
     const blob = await exportBackup(password)
     downloadBackup(blob)
     const lastBackupAt = Date.now()
     setSettings(prev => (prev ? { ...prev, lastBackupAt } : prev))
     saveLastBackup(lastBackupAt).catch(err => console.error('Failed to remember the date of the backup:', err))
-    setMessage({ type: 'success', text: 'Backup exported successfully' })
+    setMessage({ type: 'success', text: `Backup download started. ${CHECK_THE_FILE}` })
   }
 
   const handleExport = async () => {
@@ -421,10 +424,11 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   const closeResetModal = () => {
     setShowResetModal(false)
     setResetConfirmation('')
+    setFileChecked(false)
   }
 
   const handleReset = async () => {
-    if (!isEraseConfirmed(resetConfirmation)) return
+    if (!isEraseConfirmed(resetConfirmation) || !fileChecked) return
     setIsResetting(true)
     try {
       // 1. Clear all data (IndexedDB)
@@ -582,7 +586,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           </p>
           <p className="settings-section-description" data-testid="last-backup">
             {settings.lastBackupAt
-              ? `Last backup from this device: ${new Date(settings.lastBackupAt).toLocaleDateString(undefined, { dateStyle: 'long' })}`
+              ? `Last backup download started on this device: ${new Date(settings.lastBackupAt).toLocaleDateString(undefined, { dateStyle: 'long' })}. ${CHECK_THE_FILE}`
               : 'No backup from this device yet. Your cards are only here: clearing the browser’s data or losing the device loses them.'}
           </p>
           <div className="settings-actions">
@@ -913,7 +917,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
               variant="danger"
               onClick={handleReset}
               loading={isResetting}
-              disabled={!isEraseConfirmed(resetConfirmation)}
+              disabled={!isEraseConfirmed(resetConfirmation) || !fileChecked}
             >
               Reset Everything
             </Button>
@@ -929,7 +933,13 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           Export a Backup First
         </Button>
         {messageBlock}
-        <EraseConfirm value={resetConfirmation} onChange={setResetConfirmation} disabled={isResetting} />
+        <EraseConfirm
+          value={resetConfirmation}
+          onChange={setResetConfirmation}
+          fileChecked={fileChecked}
+          onFileCheckedChange={setFileChecked}
+          disabled={isResetting}
+        />
       </Modal>
 
       <Modal

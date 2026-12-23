@@ -108,10 +108,10 @@ test('Settings says when the last backup was made, and its messages are in sight
   const download = page.waitForEvent('download')
   await page.click('.modal button:has-text("Export")')
   await download
-  await expect(page.getByText('Backup exported successfully')).toBeInViewport()
-  await expect(page.getByTestId('last-backup')).toContainText(/Last backup from this device: .*\d{4}/)
+  await expect(page.getByText(/^Backup download started\. .*check that you have it/)).toBeInViewport()
+  await expect(page.getByTestId('last-backup')).toContainText(/Last backup download started on this device: .*\d{4}/)
   await page.reload()
-  await expect(page.getByTestId('last-backup')).toContainText('Last backup from this device')
+  await expect(page.getByTestId('last-backup')).toContainText('Last backup download started on this device')
 })
 
 test('a link opened twice adds its cards once, and its boxes can be ticked', async ({ page }) => {

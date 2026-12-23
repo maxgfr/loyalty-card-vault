@@ -4,7 +4,7 @@ import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { EraseConfirm } from '../ui/EraseConfirm'
-import { isEraseConfirmed } from '../ui/eraseConfirmation'
+import { CHECK_THE_FILE, isEraseConfirmed } from '../ui/eraseConfirmation'
 import {
   clearAllData,
   exportEncryptedCopy,
@@ -38,7 +38,9 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   const [showForgot, setShowForgot] = useState(false)
   const [isErasing, setIsErasing] = useState(false)
   const [eraseConfirmation, setEraseConfirmation] = useState('')
-  const [copySaved, setCopySaved] = useState(false)
+  const [fileChecked, setFileChecked] = useState(false)
+  /** Its download was started: whether the file was saved is not known here */
+  const [copyStarted, setCopyStarted] = useState(false)
   /** Records the encrypted copy could not hold (an erase deletes them for good) */
   const [copySkipped, setCopySkipped] = useState(0)
   const [isUpdating, setIsUpdating] = useState(false)
@@ -151,14 +153,17 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   const closeForgot = () => {
     setShowForgot(false)
     setEraseConfirmation('')
+    setFileChecked(false)
   }
 
   const handleSaveCopy = async () => {
+    // Ticked before this download: it says nothing about this file
+    setFileChecked(false)
     try {
       const { blob, skipped } = await exportEncryptedCopy()
       downloadBackup(blob, `loyalty-cards-encrypted-copy-${Date.now()}.json`)
       setCopySkipped(skipped)
-      setCopySaved(true)
+      setCopyStarted(true)
     } catch {
       setError('Could not save the encrypted copy. Please try again.')
     }
@@ -174,7 +179,7 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
   }
 
   const handleErase = async () => {
-    if (!isEraseConfirmed(eraseConfirmation)) return
+    if (!isEraseConfirmed(eraseConfirmation) || !fileChecked) return
     setIsErasing(true)
     try {
       await clearAllData()
@@ -369,7 +374,7 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
               variant="danger"
               onClick={handleErase}
               loading={isErasing}
-              disabled={!isEraseConfirmed(eraseConfirmation)}
+              disabled={!isEraseConfirmed(eraseConfirmation) || !fileChecked}
             >
               Erase All Cards
             </Button>
@@ -418,16 +423,27 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
           passkey), it can be restored when setting up the app.
         </p>
         <Button variant="secondary" fullWidth onClick={handleSaveCopy} disabled={isErasing} data-testid="save-encrypted-copy">
-          {copySaved ? 'Encrypted Copy Saved' : 'Save an Encrypted Copy'}
+          {copyStarted ? 'Save the Encrypted Copy Again' : 'Save an Encrypted Copy'}
         </Button>
-        {copySaved && copySkipped > 0 && (
+        {copyStarted && (
+          <p className="setup-info-description" role="status" data-testid="encrypted-copy-started">
+            Download started. {CHECK_THE_FILE}
+          </p>
+        )}
+        {copyStarted && copySkipped > 0 && (
           <p className="setup-error" role="alert" data-testid="encrypted-copy-skipped">
             {copySkipped === 1
               ? '1 record could not be put in the copy: erasing deletes it for good.'
               : `${copySkipped} records could not be put in the copy: erasing deletes them for good.`}
           </p>
         )}
-        <EraseConfirm value={eraseConfirmation} onChange={setEraseConfirmation} disabled={isErasing} />
+        <EraseConfirm
+          value={eraseConfirmation}
+          onChange={setEraseConfirmation}
+          fileChecked={fileChecked}
+          onFileCheckedChange={setFileChecked}
+          disabled={isErasing}
+        />
       </Modal>
     </div>
   )
