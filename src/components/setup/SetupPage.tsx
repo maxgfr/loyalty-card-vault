@@ -166,8 +166,8 @@ export function SetupPage({ plainCardCount, onComplete, onRestored }: SetupPageP
         still encrypted, but the key is kept on this device.
       </p>
       <p>
-        Anyone who can use this device, and any other site hosted on maxgfr.github.io, could then read
-        your cards. You can add a password or Touch ID / Face ID later in Settings.
+        Anyone who can use this device could then read your cards. You can add a password or Touch ID /
+        Face ID later in Settings.
       </p>
     </Modal>
   )

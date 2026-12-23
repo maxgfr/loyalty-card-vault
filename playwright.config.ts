@@ -35,7 +35,7 @@ export default defineConfig({
   webServer: built
     ? {
         command: `pnpm exec vite build --outDir ${BUILT_DIR} --emptyOutDir && pnpm exec vite preview --outDir ${BUILT_DIR} --port 4319 --strictPort`,
-        url: 'http://localhost:4319/loyalty-card-vault/',
+        url: 'http://localhost:4319/',
         reuseExistingServer: !process.env.CI,
         timeout: 180000,
       }

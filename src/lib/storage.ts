@@ -46,8 +46,8 @@ import { repairCard } from './validation'
  *   which only the authenticator gives back, after user verification (the `passkey` record);
  * - "don't ask on this device", and the vault without a lock: the data key itself, in IndexedDB
  *   (`vaultDeviceKey`). Anyone holding the device, and any script of the origin, can then read it.
- * IndexedDB belongs to the origin, which every maxgfr.github.io app shares: without a way in, what
- * they can read is ciphertext. The last way in can never be removed.
+ * IndexedDB belongs to the origin, which other sites share when the app is served from a folder:
+ * without a way in, what they can read is ciphertext. The last way in can never be removed.
  *
  * Earlier formats are read, never refused, and moved to this one without losing anything:
  * - 1.12 and earlier (format version 1: PBKDF2-SHA256, AES-GCM, a vault key derived from the

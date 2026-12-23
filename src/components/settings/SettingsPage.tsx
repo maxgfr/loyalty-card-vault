@@ -468,8 +468,8 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
       // 1. Clear all data (IndexedDB)
       await clearAllData()
 
-      // 2. This app's service worker, caches and localStorage keys only: the origin is shared
-      // with every other maxgfr.github.io app
+      // 2. This app's service worker, caches and localStorage keys only: other apps may share the
+      // origin
       await resetSiteData()
 
       setMessage({ type: 'success', text: 'All data and cache cleared. App will reset.' })
@@ -865,10 +865,10 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
                   <li><strong>Local storage only</strong>: Nothing is sent over the Internet</li>
                   <li><strong>Mandatory encryption</strong>: All cards are encrypted on your device with XChaCha20-Poly1305 under a random 256-bit key, itself protected by a key derived from your password with Argon2id (64 MiB, 3 passes), via pqbox. Backups and share links are encrypted the same way. Vaults, backups and links of earlier versions still open, and a vault moves to this format the first time it is unlocked</li>
                   <li><strong>Password never stored</strong>: The key exists only in memory while the vault is unlocked. A forgotten password cannot be recovered: keep a backup</li>
-                  <li><strong>No lock (optional)</strong>: The app opens straight away; the key is kept on this device, so anyone holding it, and any other site on maxgfr.github.io, could read your cards. Add a password or Touch ID / Face ID at any time</li>
+                  <li><strong>No lock (optional)</strong>: The app opens straight away; the key is kept on this device, so anyone holding it could read your cards. Add a password or Touch ID / Face ID at any time</li>
                   <li><strong>No password (optional)</strong>: A vault created with Touch ID / Face ID has a random key that only its passkey opens. Add a password in Settings as a fallback; backups then get a password of their own</li>
                   <li><strong>Biometric unlock (optional)</strong>: A passkey (Touch ID, Face ID, fingerprint) releases the key; it is sealed under a secret only your device's authenticator gives back, after verifying you</li>
-                  <li><strong>"Don't ask on this device" (optional)</strong>: The key is kept on this device so the app opens unlocked. Anyone holding your unlocked device, and any other site on maxgfr.github.io, could then read your cards. Lock Now turns it off</li>
+                  <li><strong>"Don't ask on this device" (optional)</strong>: The key is kept on this device so the app opens unlocked. Anyone holding your unlocked device could then read your cards. Lock Now turns it off</li>
                   <li><strong>No server</strong>: The app runs entirely on your device</li>
                   <li><strong>No tracking</strong>: No cookies, no analytics</li>
                   <li><strong>Open source</strong>: Code is publicly auditable</li>
@@ -1133,8 +1133,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           decrypts your cards is kept on the device.
         </p>
         <p>
-          Anyone who can use this device, and any other site hosted on maxgfr.github.io, could then read
-          your cards. Lock Now in Settings turns this off.
+          Anyone who can use this device could then read your cards. Lock Now in Settings turns this off.
         </p>
       </Modal>
 

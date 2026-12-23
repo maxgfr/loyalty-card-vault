@@ -25,7 +25,7 @@ function contentSecurityPolicy(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: '/loyalty-card-vault/',
+  base: '/',
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
   },
@@ -51,8 +51,9 @@ export default defineConfig({
         background_color: '#1a1a2e',
         display: 'standalone',
         orientation: 'portrait',
-        start_url: '/loyalty-card-vault/',
-        scope: '/loyalty-card-vault/',
+        id: '/',
+        start_url: '/',
+        scope: '/',
         icons: [
           {
             src: 'icons/manifest-icon-192.maskable.png',
@@ -88,12 +89,15 @@ export default defineConfig({
       workbox: {
         // wasm: zip.js's module (encrypted Catima exports), served by the app under its CSP, offline too
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,wasm}'],
+        // move.html copies the data of the former address: it always comes from the network
+        globIgnores: ['move.html'],
+        navigateFallbackDenylist: [/^\/move\.html/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',
             options: {
-              // Cache Storage is shared by every maxgfr.github.io app: the name carries this one's
+              // Cache Storage belongs to the origin, which other apps may share: the name carries this one's
               cacheName: 'loyalty-card-vault-google-fonts',
               expiration: {
                 maxEntries: 10,

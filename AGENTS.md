@@ -113,7 +113,7 @@ Key functions:
 ### Build Configuration
 - Vite 8, which bundles with **Rolldown**
 - Vite PWA plugin with Workbox for service worker
-- Base path: `/loyalty-card-vault/` (GitHub Pages deployment)
+- Base path: `/` (GitHub Pages serves the app at https://loyalty-card-vault.maxgfr.fr/)
 - React Compiler enabled via `babel-plugin-react-compiler`, run by `@rolldown/plugin-babel` (`reactCompilerPreset()`)
 
 ### Encryption Flow

@@ -111,9 +111,9 @@ The app can be installed on mobile devices and desktop:
 - **No lock (optional)**: the data key, kept on the device from the start as with "don't ask on this device" (same trade-off). It is the vault's only way in, so it is never removed (Lock Now keeps it) until a password or a passkey is added
 - **No password (optional)**: a vault created with a passkey has its data key sealed under the passkey's PRF output only (the `vault` record says `kdf: "none"`). Setting a password later, or changing it, gives the vault a new data key and re-encrypts every card under it, in one transaction (the passkey record and the device key follow), so that nothing the previous password opened (an old copy, an old backup) opens the vault any more
 - **Upgrading from plain cards**: cards saved unencrypted by earlier versions are encrypted when you set your password, in one transaction: if it fails, nothing changes
-- **Shared origin**: the app is served from `maxgfr.github.io`, whose storage every site there can read. They see ciphertext only
+- **Its own origin**: the app is served from `loyalty-card-vault.maxgfr.fr`, so no other site can read its storage. Data left at its first address, `maxgfr.github.io/loyalty-card-vault`, stays on an origin shared with other sites: they see ciphertext only, unless the key is kept on the device
 - **Biometric unlock (optional)**: a passkey on the device's platform authenticator (Touch ID, Face ID, Android fingerprint, Windows Hello), used for its WebAuthn PRF output only (nothing goes to a server). The data key is sealed (XChaCha20-Poly1305) under HKDF-SHA-256(PRF output) and stored in the `passkey` settings record with the credential id and PRF salt; only the authenticator, after verifying you, can give that output back. Turning it on asks for the password, to confirm it is you. Needs passkeys with PRF: Safari / iOS 18+, Chrome 132+, Firefox 135+. The password keeps working
-- **Don't ask on this device (optional)**: the data key itself is kept in the `vaultDeviceKey` settings record, and the app opens unlocked. Anyone who can use the device, and any script of the `maxgfr.github.io` origin, can then decrypt the cards. Lock Now turns it off
+- **Don't ask on this device (optional)**: the data key itself is kept in the `vaultDeviceKey` settings record, and the app opens unlocked. Anyone who can use the device, and any script of the app's origin, can then decrypt the cards. Lock Now turns it off
 - **Keys are never deleted on a failure**: a key kept on the device is only replaced by a write that stores its successor, never removed because it could not be checked (pqbox failing to load, for instance, is an error, not a wrong key)
 - **Two tabs editing the same card**: what each one changed is kept. The same field changed in both is not decided for you: nothing is saved, the edit page shows what the other tab wrote, and saving again replaces it
 - **Several tabs**: a tab only writes under the key the vault still uses, checked in the same transaction. When another tab changes the password (a new data key) or erases the vault, it tells the others (BroadcastChannel): they lock, or open again with the device key
@@ -174,7 +174,7 @@ The encrypted URL sharing works as follows:
 - **Vite 8**: Builds with the Rolldown bundler
 - **React Compiler**: Automatic optimization with babel-plugin-react-compiler (through @rolldown/plugin-babel)
 - **PWA Plugin**: Service worker generation with Workbox
-- **Base Path**: `/loyalty-card-vault/` for GitHub Pages deployment
+- **Base Path**: `/` (GitHub Pages serves the app at https://loyalty-card-vault.maxgfr.fr/)
 
 ### Code Quality
 - **ESLint**: Code linting with React hooks rules

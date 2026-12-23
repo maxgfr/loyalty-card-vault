@@ -1,8 +1,8 @@
 /**
  * Everything of this app's that a reset removes besides its IndexedDB: its service worker, its
- * caches and its localStorage keys. Every maxgfr.github.io app shares this origin, and with it the
- * service worker registrations, Cache Storage and localStorage: only what is this app's own is
- * touched, never another app's.
+ * caches and its localStorage keys. An app served from a folder shares its origin with others, and
+ * with it the service worker registrations, Cache Storage and localStorage: only what is this app's
+ * own is touched, never another app's.
  */
 
 /** This app's localStorage keys all start with this. */
@@ -10,7 +10,7 @@ export const STORAGE_PREFIX = 'loyalty-card-vault:'
 /** Runtime caches are named with this prefix; Workbox's precache name contains the scope. */
 export const CACHE_PREFIX = 'loyalty-card-vault-'
 
-/** The app's service worker scope, e.g. https://maxgfr.github.io/loyalty-card-vault/ */
+/** The app's service worker scope, e.g. https://loyalty-card-vault.maxgfr.fr/ */
 export function appScope(base: string = import.meta.env.BASE_URL, origin: string = location.origin): string {
   return new URL(base, origin).href
 }

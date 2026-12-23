@@ -3,6 +3,15 @@ import { appScope, isOwnCache, isOwnRegistration, resetSiteData } from './site-r
 
 const SCOPE = 'https://maxgfr.github.io/loyalty-card-vault/'
 
+describe('site reset on a domain of its own', () => {
+  const scope = 'https://loyalty-card-vault.maxgfr.fr/'
+
+  it('takes the whole origin as its scope', () => {
+    expect(appScope('/', 'https://loyalty-card-vault.maxgfr.fr')).toBe(scope)
+    expect(isOwnCache(`workbox-precache-v2-${scope}`, scope)).toBe(true)
+    expect(isOwnRegistration(scope, scope)).toBe(true)
+  })
+})
 describe('site reset on a shared origin', () => {
   it('derives the scope from the base path', () => {
     expect(appScope('/loyalty-card-vault/', 'https://maxgfr.github.io')).toBe(SCOPE)

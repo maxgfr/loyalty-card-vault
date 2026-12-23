@@ -5,6 +5,9 @@
  * 1.12 (release 1.13.2, commit RELEASE_1_12) is built from a git worktree, this version from the
  * working tree; both are served in turn by a small static server on one origin, to one browser
  * profile. Building 1.12 takes a minute the first time; it is cached in node_modules/.cache.
+ *
+ * 1.12 is built for the /loyalty-card-vault/ folder it was served from: this version is built for the
+ * same folder here, as a service worker only hands its scope over to the next version of itself.
  */
 import { test, expect, chromium, type BrowserContext, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
@@ -61,7 +64,7 @@ function buildOldRelease(): void {
 }
 
 function buildCurrent(): void {
-  pnpm(['exec', 'vite', 'build', '--outDir', NEW_DIST, '--emptyOutDir'], ROOT)
+  pnpm(['exec', 'vite', 'build', '--base', BASE, '--outDir', NEW_DIST, '--emptyOutDir'], ROOT)
 }
 
 /** The entry script of a build, as its index.html names it: which version a page runs. */
