@@ -1,3 +1,19 @@
+## [1.15.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.8...v1.15.0) (2026-12-23)
+
+### Features
+
+* serve the site from its own domain ([04adedb](https://github.com/maxgfr/loyalty-card-vault/commit/04adedb89a2f65b741deb2dc7937a147cd3568c2))
+
+### Bug Fixes
+
+* add the cards of a link once when two tabs import it together ([dd9cb2f](https://github.com/maxgfr/loyalty-card-vault/commit/dd9cb2f02d8f5676b71ed7e07f2dbdcd17eab330))
+* ask whether the file was saved before erasing, never say that it was ([b91f6b6](https://github.com/maxgfr/loyalty-card-vault/commit/b91f6b6cf8510ea90bcded206b94001d8b5e7ca4))
+* keep an edit made in another tab, and one of a card dated in the future ([692af9b](https://github.com/maxgfr/loyalty-card-vault/commit/692af9be5780f48887945ec98dba02412a8d2c0a))
+* keep the spaces typed for a text format chosen by hand ([0f65e70](https://github.com/maxgfr/loyalty-card-vault/commit/0f65e70612535b0a765ded89c858571a0673de63))
+* open the right card when its id holds a slash or a question mark ([e769030](https://github.com/maxgfr/loyalty-card-vault/commit/e769030dda6b73e4dd6905e5f849c59a25e03efe))
+* read the day of a Catima date in any time zone ([62a8e03](https://github.com/maxgfr/loyalty-card-vault/commit/62a8e03b0d9a6d5e8f4f680a1d6272b5f8b6b959))
+* say which records a backup leaves out before the vault is erased ([4d87409](https://github.com/maxgfr/loyalty-card-vault/commit/4d874094a10e9fec90734b5cc93fdc999ddf3c63))
+
 ## [1.14.8](https://github.com/maxgfr/loyalty-card-vault/compare/v1.14.7...v1.14.8) (2026-12-23)
 
 ### Bug Fixes
