@@ -18,6 +18,8 @@ import './SetupPage.css'
 interface SetupPageProps {
   /** Cards an earlier version kept unencrypted: sealed when the vault is created. */
   plainCardCount: number
+  /** The app was opened with a share link: its cards open once the vault exists. */
+  fromShareLink?: boolean
   onComplete: () => void
   /** An encrypted copy of a vault was put back: it is locked, and opens as it did. */
   onRestored: () => void
@@ -27,7 +29,7 @@ interface SetupPageProps {
  * First launch. With a platform authenticator, the vault is created with a passkey and no password
  * by default (a password stays possible); otherwise with a password. Or without a lock at all.
  */
-export function SetupPage({ plainCardCount, onComplete, onRestored }: SetupPageProps) {
+export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, onRestored }: SetupPageProps) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
@@ -216,6 +218,13 @@ export function SetupPage({ plainCardCount, onComplete, onRestored }: SetupPageP
     }
   }
 
+  const shareNote = fromShareLink && (
+    <p className="setup-info-description" data-testid="setup-share">
+      Someone shared loyalty cards with you. Choose how to protect them on this device, then enter the
+      password you were given.
+    </p>
+  )
+
   const migrationNote = plainCardCount > 0 && (
     <p className="setup-info-description" data-testid="setup-migration">
       {plainCardCount === 1 ? 'Your card is' : `Your ${plainCardCount} cards are`} currently stored
@@ -281,6 +290,7 @@ export function SetupPage({ plainCardCount, onComplete, onRestored }: SetupPageP
           <Card className="setup-card">
             <div className="setup-form" data-testid="setup-choice">
               <div className="setup-info">
+                {shareNote}
                 <h2 className="setup-info-title">🔒 Secure Encryption</h2>
                 <p className="setup-info-description">
                   Your loyalty cards are encrypted on this device with XChaCha20-Poly1305 (256-bit key).
@@ -340,6 +350,7 @@ export function SetupPage({ plainCardCount, onComplete, onRestored }: SetupPageP
         <Card className="setup-card">
           <form onSubmit={handleSubmit} className="setup-form" data-testid="setup-form">
             <div className="setup-info">
+              {shareNote}
               <h2 className="setup-info-title">🔒 Secure Encryption</h2>
               <p className="setup-info-description">
                 Your loyalty cards are encrypted on this device with XChaCha20-Poly1305, under a key derived

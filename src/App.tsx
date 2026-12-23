@@ -234,6 +234,7 @@ function App() {
     return (
       <SetupPage
         plainCardCount={plainCardCount}
+        fromShareLink={route.page === 'share'}
         onComplete={() => setVault('unlocked')}
         onRestored={() => void refreshVaultState()}
       />
