@@ -1,3 +1,9 @@
+## [1.17.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.16.1...v1.17.0) (2026-12-23)
+
+### Features
+
+* keep the screen on while a barcode is shown ([489e86d](https://github.com/maxgfr/loyalty-card-vault/commit/489e86d5a1319209acc4850170c95ed0014f192b))
+
 ## [1.16.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.16.0...v1.16.1) (2026-12-23)
 
 ### Bug Fixes
