@@ -33,6 +33,9 @@ export interface LoyaltyCard {
   lastUsedAt?: number // Last time the card was opened
 }
 
+/** What the edit form changes on a card */
+export type CardEdit = Partial<Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt' | 'lastUsedAt'>>
+
 /**
  * Data encrypted under a password (backups, share links), format version 2: `data` is pqbox's
  * XChaCha20-Poly1305 ciphertext object in base64. Without `key`, it is sealed under the key

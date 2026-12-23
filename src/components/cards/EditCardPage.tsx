@@ -1,31 +1,22 @@
 import { useState } from 'react'
 import { Header } from '../layout/Header'
 import { CardForm } from './CardForm'
-import { SAVE_FAILED } from './messages'
-import type { LoyaltyCard } from '../../types'
+import { conflictMessage, SAVE_FAILED } from './messages'
+import { CardConflictError } from '../../lib/storage'
+import type { CardEdit, LoyaltyCard } from '../../types'
 import './AddCardPage.css'
 
 interface EditCardPageProps {
   card: LoyaltyCard
   onBack: () => void
-  onUpdate: (id: string, updates: Partial<Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>>) => Promise<void>
+  /** `opened`: the fields as they were when the edit started, to tell what was changed here */
+  onUpdate: (id: string, updates: CardEdit, opened: CardEdit) => Promise<void>
 }
 
 export function EditCardPage({ card, onBack, onUpdate }: EditCardPageProps) {
   const [error, setError] = useState<string | null>(null)
-
-  const handleSubmit = async (cardData: Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>) => {
-    try {
-      setError(null)
-      await onUpdate(card.id, cardData)
-      onBack()
-    } catch (err) {
-      console.error('Failed to save the card:', err)
-      setError(SAVE_FAILED)
-    }
-  }
-
-  const initialData = {
+  // The form keeps what it opened with, even when another tab changes the card
+  const [initialData] = useState(() => ({
     name: card.name,
     storeName: card.storeName || '',
     barcodeData: card.barcodeData,
@@ -33,6 +24,24 @@ export function EditCardPage({ card, onBack, onUpdate }: EditCardPageProps) {
     color: card.color,
     notes: card.notes || '',
     tags: card.tags || [],
+  }))
+  const [opened, setOpened] = useState<CardEdit>(initialData)
+
+  const handleSubmit = async (cardData: Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>) => {
+    try {
+      setError(null)
+      await onUpdate(card.id, cardData, opened)
+      onBack()
+    } catch (err) {
+      if (err instanceof CardConflictError) {
+        // Shown now: saving again is choosing what is typed here
+        setOpened(prev => ({ ...prev, ...err.current }))
+        setError(conflictMessage(err.current))
+        return
+      }
+      console.error('Failed to save the card:', err)
+      setError(SAVE_FAILED)
+    }
   }
 
   return (

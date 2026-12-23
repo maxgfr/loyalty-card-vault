@@ -26,7 +26,7 @@ import {
 } from './lib/storage'
 import { SetupPage } from './components/setup/SetupPage'
 import { UnlockPage } from './components/setup/UnlockPage'
-import type { ScanResult, LoyaltyCard } from './types'
+import type { CardEdit, ScanResult, LoyaltyCard } from './types'
 import './App.css'
 import './index.css'
 
@@ -179,9 +179,9 @@ function App() {
     }
   }, [refreshCards, addToast, navigate])
 
-  const handleUpdateCard = useCallback(async (cardId: string, updates: Partial<Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>>) => {
+  const handleUpdateCard = useCallback(async (cardId: string, updates: CardEdit, opened: CardEdit) => {
     // A failure goes to the edit page, which keeps what was typed
-    await updateCard(cardId, updates)
+    await updateCard(cardId, updates, opened)
     addToast('Card updated successfully')
   }, [updateCard, addToast])
 

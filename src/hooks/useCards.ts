@@ -1,6 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import type { LoyaltyCard } from '../types'
-import { getAllCards, onCardsChange, saveCard, deleteCard as deleteCardFromStorage } from '../lib/storage'
+import type { CardEdit, LoyaltyCard } from '../types'
+import {
+  CardConflictError,
+  deleteCard as deleteCardFromStorage,
+  editCard,
+  getAllCards,
+  onCardsChange,
+  saveCard,
+} from '../lib/storage'
 import { generateId } from '../lib/crypto'
 import { sortByRecentUse } from '../lib/card-order'
 
@@ -9,7 +16,11 @@ interface UseCardsReturn {
   isLoading: boolean
   error: string | null
   addCard: (card: Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>
-  updateCard: (id: string, updates: Partial<Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>>) => Promise<void>
+  /**
+   * `opened`: the card as it was when the edit started, if this tab may have read it again since.
+   * @throws CardConflictError when another tab changed the same field meanwhile
+   */
+  updateCard: (id: string, updates: CardEdit, opened?: CardEdit) => Promise<void>
   deleteCard: (id: string) => Promise<void>
   markCardUsed: (id: string) => Promise<void>
   refreshCards: () => Promise<void>
@@ -74,23 +85,18 @@ export function useCards(unlocked = true): UseCardsReturn {
     }
   }, [])
 
-  const updateCard = useCallback(async (id: string, updates: Partial<Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>>) => {
+  const updateCard = useCallback(async (id: string, updates: CardEdit, opened?: CardEdit) => {
     try {
       const existingCard = cards.find(c => c.id === id)
       if (!existingCard) {
         throw new Error('Card not found')
       }
 
-      const updatedCard: LoyaltyCard = {
-        ...existingCard,
-        ...updates,
-        updatedAt: Date.now(),
-      }
-
-      await saveCard(updatedCard)
+      const updatedCard = await editCard(id, updates, opened ?? existingCard)
 
       setCards(prev => prev.map(c => c.id === id ? updatedCard : c))
     } catch (err) {
+      if (err instanceof CardConflictError) throw err
       throw new Error(err instanceof Error ? err.message : 'Failed to update card', { cause: err })
     }
   }, [cards])

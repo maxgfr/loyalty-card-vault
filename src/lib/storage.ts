@@ -1,5 +1,5 @@
 import { openDB, type IDBPDatabase } from 'idb'
-import type { LoyaltyCard, AppSettings } from '../types'
+import type { LoyaltyCard, AppSettings, CardEdit } from '../types'
 import {
   arrayBufferToBase64,
   base64ToArrayBuffer,
@@ -231,6 +231,18 @@ export class VaultKeyChangedError extends VaultLockedError {
     super()
     this.message = 'The vault was changed in another tab: unlock it again'
     this.name = 'VaultKeyChangedError'
+  }
+}
+
+/** The same field of a card was changed here and in another tab: nothing was written. */
+export class CardConflictError extends Error {
+  /** The fields that differ from the card the edit started from, with their value in the vault now */
+  readonly current: CardEdit
+
+  constructor(current: CardEdit) {
+    super('The card was changed in another tab')
+    this.name = 'CardConflictError'
+    this.current = current
   }
 }
 
@@ -1711,6 +1723,61 @@ export async function saveCard(card: LoyaltyCard): Promise<void> {
     await writeForSession(current, [{ store: CARDS_STORE, key: card.id, value: sealed }], { cards: snapshot })
   })
   announce(CARDS_CHANGED)
+}
+
+/** Fields that only make sense together: a number with its barcode format */
+const EDITED_TOGETHER: Array<Array<keyof CardEdit>> = [
+  ['name', 'storeName'],
+  ['barcodeData', 'barcodeFormat'],
+  ['color'],
+  ['notes'],
+  ['tags'],
+]
+
+/** Whether two values of a card's field are the same; a missing one is an empty one. */
+function sameField(a: unknown, b: unknown): boolean {
+  const text = (value: unknown) => (value === undefined || value === '' ? '[]' : JSON.stringify(value))
+  return text(a) === text(b)
+}
+
+/**
+ * Changes a card: only the fields of `updates` that differ from `opened`, the card as it was when
+ * the edit started, on top of the card as it is in the vault now. An edit made meanwhile in another
+ * tab is kept, unless it is of the same field: which one wins is not decided here. The new
+ * `updatedAt` is always later than the stored one, even one of the future (a backup from a device
+ * whose clock was ahead).
+ * @returns the card as it was written
+ * @throws CardConflictError (nothing is written), VaultLockedError, VaultKeyChangedError
+ */
+export async function editCard(id: string, updates: CardEdit, opened: CardEdit): Promise<LoyaltyCard> {
+  const current = unlocked()
+  const written = await retryOnChange(async () => {
+    const snapshot = await readCards([id])
+    const read = await readStoredCard(current.key, id, snapshot.values.get(id))
+    if (!read) throw new Error('Card not found')
+    const stored = repairCard({ ...read })
+
+    const changes: CardEdit = {}
+    const conflicts: CardEdit = {}
+    for (const fields of EDITED_TOGETHER) {
+      const given = fields.filter(field => field in updates)
+      if (given.every(field => sameField(updates[field], opened[field]))) continue
+      const changedMeanwhile = fields.filter(field => !sameField(stored[field], opened[field]))
+      const alike = given.every(field => sameField(updates[field], stored[field]))
+      const target = changedMeanwhile.length > 0 && !alike ? conflicts : changes
+      const source = target === conflicts ? stored : updates
+      const taken = target === conflicts ? changedMeanwhile : given
+      Object.assign(target, Object.fromEntries(taken.map(field => [field, source[field]])))
+    }
+    if (Object.keys(conflicts).length > 0) throw new CardConflictError(conflicts)
+
+    const card: LoyaltyCard = { ...stored, ...changes, updatedAt: Math.max(Date.now(), editedAt(stored) + 1) }
+    const sealed = await sealCard(current.key, card)
+    await writeForSession(current, [{ store: CARDS_STORE, key: id, value: sealed }], { cards: snapshot })
+    return card
+  })
+  announce(CARDS_CHANGED)
+  return written
 }
 
 /**

@@ -104,7 +104,7 @@ describe('useCards', () => {
     }
 
     vi.mocked(storage.getAllCards).mockResolvedValue([existingCard])
-    vi.mocked(storage.saveCard).mockResolvedValue()
+    vi.mocked(storage.editCard).mockResolvedValue({ ...existingCard, name: 'New Name' })
 
     const { result } = renderHook(() => useCards())
 
@@ -116,7 +116,7 @@ describe('useCards', () => {
       await result.current.updateCard('card-1', { name: 'New Name' })
     })
 
-    expect(storage.saveCard).toHaveBeenCalled()
+    expect(storage.editCard).toHaveBeenCalledWith('card-1', { name: 'New Name' }, existingCard)
 
     await waitFor(() => {
       expect(result.current.cards[0].name).toBe('New Name')

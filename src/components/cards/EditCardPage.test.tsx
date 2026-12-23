@@ -16,6 +16,17 @@ describe('EditCardPage', () => {
     updatedAt: Date.now(),
   }
 
+  /** What the form opened with, given along with what it sends */
+  const opened = {
+    name: 'Starbucks Rewards',
+    storeName: 'Starbucks',
+    barcodeData: '123456',
+    barcodeFormat: 'QR_CODE',
+    color: '#00704A',
+    notes: '',
+    tags: ['coffee', 'food'],
+  }
+
   it('pre-fills the existing tags', () => {
     render(<EditCardPage card={card} onBack={vi.fn()} onUpdate={vi.fn()} />)
 
@@ -30,7 +41,7 @@ describe('EditCardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update Card' }))
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
-    expect(onUpdate).toHaveBeenCalledWith('card-1', expect.objectContaining({ tags: ['coffee', 'food'] }))
+    expect(onUpdate).toHaveBeenCalledWith('card-1', expect.objectContaining({ tags: ['coffee', 'food'] }), opened)
   })
 
   it('a save that fails keeps the page and what was typed, and says so', async () => {
@@ -59,7 +70,8 @@ describe('EditCardPage', () => {
     await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
     expect(onUpdate).toHaveBeenCalledWith(
       'card-1',
-      expect.objectContaining({ name: 'Starbucks', tags: ['coffee', 'food'], notes: 'PIN 1234', color: '#123456' })
+      expect.objectContaining({ name: 'Starbucks', tags: ['coffee', 'food'], notes: 'PIN 1234', color: '#123456' }),
+      { ...opened, name: 'My coffee', notes: 'PIN 1234', color: '#123456' }
     )
   })
 
@@ -73,6 +85,10 @@ describe('EditCardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update Card' }))
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce())
-    expect(onUpdate).toHaveBeenCalledWith('card-1', expect.objectContaining({ tags: ['coffee', 'food', 'holiday'] }))
+    expect(onUpdate).toHaveBeenCalledWith(
+      'card-1',
+      expect.objectContaining({ tags: ['coffee', 'food', 'holiday'] }),
+      opened
+    )
   })
 })
