@@ -1,3 +1,9 @@
+## [1.16.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.16.0...v1.16.1) (2026-12-23)
+
+### Bug Fixes
+
+* tell who opens a share link first that cards are waiting ([96aebb4](https://github.com/maxgfr/loyalty-card-vault/commit/96aebb4986993ec8c70bffcc5242e32ee1fa4bd2))
+
 ## [1.16.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.15.0...v1.16.0) (2026-12-23)
 
 ### Features
