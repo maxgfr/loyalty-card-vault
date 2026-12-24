@@ -1,3 +1,9 @@
+## [1.17.5](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.4...v1.17.5) (2026-12-24)
+
+### Bug Fixes
+
+* **catima:** say what to do when the app was updated before a zip import ([680f6d4](https://github.com/maxgfr/loyalty-card-vault/commit/680f6d4eae46350a70f1a274e38567a3b18084fe))
+
 ## [1.17.4](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.3...v1.17.4) (2026-12-24)
 
 ### Bug Fixes
