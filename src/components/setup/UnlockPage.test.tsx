@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { UnlockPage } from './UnlockPage'
 import * as storage from '../../lib/storage'
 import * as passkey from '../../lib/passkey'
+import * as appUpdate from '../../lib/app-update'
 
 vi.mock('../../lib/storage', async importOriginal => {
   const actual = await importOriginal<typeof import('../../lib/storage')>()
@@ -19,6 +20,7 @@ vi.mock('../../lib/storage', async importOriginal => {
     unlockWithPasskey: vi.fn(async () => {}),
   }
 })
+vi.mock('../../lib/app-update', () => ({ updateApp: vi.fn(), reloadIfReplaced: vi.fn(() => false) }))
 vi.mock('../../lib/backup', () => ({ downloadBackup: vi.fn() }))
 vi.mock('../../lib/passkey', async importOriginal => ({
   ...(await importOriginal<typeof import('../../lib/passkey')>()),
@@ -53,6 +55,46 @@ describe('UnlockPage', () => {
     fireEvent.change(container.querySelector('input[type="password"]')!, { target: { value: 'Secret123' } })
     fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
     expect(await screen.findByTestId('vault-newer-version')).toBeInTheDocument()
+  })
+
+  it('a password that fails because the app was updated under the page reloads it', async () => {
+    vi.mocked(storage.unlockVault).mockRejectedValue(new Error('Failed to fetch dynamically imported module'))
+    vi.mocked(appUpdate.reloadIfReplaced).mockReturnValueOnce(true)
+    const { container } = render(<UnlockPage onUnlock={vi.fn()} onErased={vi.fn()} />)
+    await screen.findByTestId('unlock-form')
+    const unlock = () => {
+      fireEvent.change(container.querySelector('input[type="password"]')!, { target: { value: 'Secret123' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
+    }
+    unlock()
+    await waitFor(() => expect(appUpdate.reloadIfReplaced).toHaveBeenCalledOnce())
+    expect(screen.queryByText(/Could not open the vault/)).not.toBeInTheDocument()
+
+    // Not updated: a failure is said
+    unlock()
+    expect(await screen.findByText(/Could not open the vault/)).toBeInTheDocument()
+
+    // A wrong password is one, updated or not
+    vi.mocked(storage.unlockVault).mockRejectedValue(new storage.WrongPasswordError())
+    unlock()
+    expect(await screen.findByText('Wrong password')).toBeInTheDocument()
+    expect(appUpdate.reloadIfReplaced).toHaveBeenCalledTimes(2)
+  })
+
+  it('so does a passkey, unless its prompt was dismissed', async () => {
+    vi.mocked(storage.hasPasskeyUnlock).mockResolvedValue(true)
+    vi.mocked(storage.unlockWithPasskey).mockRejectedValueOnce(new passkey.PasskeyCancelledError())
+    render(<UnlockPage onUnlock={vi.fn()} onErased={vi.fn()} promptPasskey={false} />)
+    const button = await screen.findByTestId('passkey-unlock')
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(appUpdate.reloadIfReplaced).not.toHaveBeenCalled()
+
+    vi.mocked(storage.unlockWithPasskey).mockRejectedValueOnce(new Error('Failed to fetch dynamically imported module'))
+    vi.mocked(appUpdate.reloadIfReplaced).mockReturnValueOnce(true)
+    fireEvent.click(button)
+    await waitFor(() => expect(appUpdate.reloadIfReplaced).toHaveBeenCalledOnce())
+    expect(screen.queryByText(/Biometric unlock failed/)).not.toBeInTheDocument()
   })
 
   it('erasing needs the word typed, and offers an encrypted copy first', async () => {

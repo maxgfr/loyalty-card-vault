@@ -1,6 +1,37 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { updateApp } from './app-update'
 
+/** The module as a page loads it, `controller` being the version that serves the page. */
+async function pageServedBy(controller: object | null) {
+  const serviceWorker = Object.assign(new EventTarget(), { controller })
+  const reload = vi.fn()
+  vi.resetModules()
+  vi.stubGlobal('navigator', { serviceWorker })
+  vi.stubGlobal('location', { reload })
+  const { reloadIfReplaced } = await import('./app-update')
+  return { reload, reloadIfReplaced, takeOver: () => serviceWorker.dispatchEvent(new Event('controllerchange')) }
+}
+
+describe('reloadIfReplaced', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reloads a page whose version was replaced since it was opened', async () => {
+    const page = await pageServedBy({})
+    expect(page.reloadIfReplaced()).toBe(false)
+    page.takeOver()
+    expect(page.reload).not.toHaveBeenCalled()
+    expect(page.reloadIfReplaced()).toBe(true)
+    expect(page.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the first visit alone: the service worker that comes then is of the same version', async () => {
+    const page = await pageServedBy(null)
+    page.takeOver()
+    expect(page.reloadIfReplaced()).toBe(false)
+    expect(page.reload).not.toHaveBeenCalled()
+  })
+})
+
 /** A new service worker, whose files are still being fetched. */
 class NewWorker extends EventTarget {
   state = 'installing'

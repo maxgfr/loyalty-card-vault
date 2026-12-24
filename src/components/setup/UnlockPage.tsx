@@ -21,10 +21,10 @@ import {
 } from '../../lib/storage'
 import { downloadBackup } from '../../lib/backup'
 import { FORMER_HOST, isPasskeyAvailable, openFormerAddress, type PasskeyPlace } from '../../lib/passkey'
-import { updateApp } from '../../lib/app-update'
+import { reloadIfReplaced, updateApp } from '../../lib/app-update'
 import { forgetSiteKeys } from '../../lib/site-reset'
 import { passwordSchema } from '../../lib/validation'
-import { passkeyErrorMessage } from './passkeyMessages'
+import { PASSKEY_FAILED, passkeyErrorMessage } from './passkeyMessages'
 import './SetupPage.css'
 
 /** To call in the click itself: the window of the former address is blocked otherwise. */
@@ -84,8 +84,9 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
       if (place === 'former' && (await isPasskeyAvailable())) setOfferingPasskey(true)
       else onUnlock()
     } catch (err) {
+      const text = passkeyErrorMessage(err)
       if (err instanceof UnsupportedVaultError) setUnsupported(true)
-      else setError(passkeyErrorMessage(err) ?? '')
+      else if (text !== PASSKEY_FAILED || !reloadIfReplaced()) setError(text ?? '')
     } finally {
       setIsPasskeyUnlocking(false)
     }
@@ -127,7 +128,8 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
       onUnlock()
     } catch (err) {
       if (err instanceof UnsupportedVaultError) setUnsupported(true)
-      else setError(err instanceof WrongPasswordError ? 'Wrong password' : 'Could not open the vault. Please try again.')
+      else if (err instanceof WrongPasswordError) setError('Wrong password')
+      else if (!reloadIfReplaced()) setError('Could not open the vault. Please try again.')
     } finally {
       setIsUnlocking(false)
     }

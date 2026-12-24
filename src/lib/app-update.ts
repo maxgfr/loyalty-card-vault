@@ -17,6 +17,24 @@ export async function updateApp(): Promise<void> {
   window.location.reload()
 }
 
+/** A new version took over since this page was opened: the files it had not loaded yet are gone. */
+let replaced = false
+if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    replaced = true
+  })
+}
+
+/**
+ * To call when something failed: reloads a page whose version was replaced, since trying again
+ * there fails every time (the encryption is only fetched when it is first used).
+ * @returns whether the page is about to be reloaded
+ */
+export function reloadIfReplaced(): boolean {
+  if (replaced) window.location.reload()
+  return replaced
+}
+
 /** The files of the new version are in place, or could not all be fetched: until then a reload gives the old one. */
 function settled(worker: ServiceWorker): Promise<void> {
   return new Promise(resolve => {
