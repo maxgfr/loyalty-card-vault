@@ -203,7 +203,13 @@ function App() {
 
   const handleLock = useCallback(async () => {
     try {
-      await lockVault()
+      if (!(await lockVault())) {
+        // Its password or passkey was removed in another tab: it opens again with the key kept here
+        await refreshVaultState()
+        addToast('Not locked: this device holds the only way into the vault. Add a password or a passkey first', 'error')
+        navigate({ page: 'home' })
+        return
+      }
     } catch (err) {
       // The key is forgotten in memory anyway; only "don't ask on this device" may survive.
       console.error('Failed to forget the key kept on this device:', err)
@@ -211,7 +217,7 @@ function App() {
     setLockedByUser(true)
     setVault('locked')
     navigate({ page: 'home' })
-  }, [navigate])
+  }, [navigate, addToast, refreshVaultState])
 
   if (startError) {
     return (

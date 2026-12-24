@@ -1335,10 +1335,11 @@ export async function unlockVault(password: string): Promise<void> {
  * Forgets the key, here and on this device ("don't ask on this device" is turned off): the cards
  * stay sealed until the vault is unlocked again. A vault without a lock keeps its device key, its
  * only way in: it opens again on the next launch.
+ * @returns false for such a vault: it is not locked
  */
-export async function lockVault(): Promise<void> {
+export async function lockVault(): Promise<boolean> {
   endSession()
-  await forgetDeviceKeyUnlessOnlyWayIn()
+  return forgetDeviceKeyUnlessOnlyWayIn()
 }
 
 /** Whether a passkey can unlock the vault. */
@@ -1756,8 +1757,8 @@ export async function saveCard(card: LoyaltyCard): Promise<void> {
   const current = unlocked()
   await retryOnChange(async () => {
     const snapshot = await readCards([card.id])
-    const stored = await readStoredCard(current.key, card.id, snapshot.values.get(card.id))
     if (card.lastUsedAt !== undefined && snapshot.values.get(card.id) === undefined) return
+    const stored = await readStoredCard(current.key, card.id, snapshot.values.get(card.id))
     const kept =
       stored && editedAt(stored) > editedAt(card)
         ? { ...stored, lastUsedAt: Math.max(stored.lastUsedAt ?? 0, card.lastUsedAt ?? 0) }

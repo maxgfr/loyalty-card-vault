@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, act } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import App from './App'
 import * as storage from './lib/storage'
 
@@ -14,6 +14,10 @@ vi.mock('./lib/storage', async importOriginal => {
     getLastOpenCard: vi.fn(async () => null),
     getSettings: vi.fn(async () => ({ useEncryption: true, theme: 'auto', defaultBarcodeFormat: 'QR_CODE' })),
     getVaultState: vi.fn(),
+    hasPasskeyUnlock: vi.fn(async () => false),
+    hasPassword: vi.fn(async () => false),
+    isVaultFormatSupported: vi.fn(async () => true),
+    lockVault: vi.fn(async () => true),
     onVaultChange: vi.fn((listener: () => void) => {
       vaultChange.listener = listener
       return () => {}
@@ -21,6 +25,10 @@ vi.mock('./lib/storage', async importOriginal => {
     saveLastOpenCard: vi.fn(async () => {}),
   }
 })
+
+vi.mock('./components/settings/SettingsPage', () => ({
+  SettingsPage: ({ onLock }: { onLock: () => void }) => <button onClick={onLock}>Lock Now</button>,
+}))
 
 const START_ERROR = /could not be opened on this launch/
 
@@ -52,5 +60,20 @@ describe('App start', () => {
     expect(await screen.findByText('No cards yet')).toBeInTheDocument()
     expect(screen.queryByText(START_ERROR)).not.toBeInTheDocument()
     expect(storage.getVaultState).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Lock Now', () => {
+  it('on a vault that has no other way in left keeps it open, and never says that it is lost', async () => {
+    // Its passkey was removed in another tab, after this page of Settings was opened
+    vi.mocked(storage.getVaultState).mockResolvedValue('unlocked')
+    vi.mocked(storage.lockVault).mockResolvedValue(false)
+    location.hash = '#/settings'
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock Now' }))
+
+    expect(await screen.findByText(/Add a password or a passkey/)).toBeInTheDocument()
+    expect(await screen.findByText('No cards yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /erase|start over|forgot/i })).not.toBeInTheDocument()
   })
 })

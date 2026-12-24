@@ -753,6 +753,22 @@ describe('a card deleted in another tab', () => {
   })
 })
 
+describe('locking a vault whose other way in was removed in another tab', () => {
+  it('says that it was not locked: the key kept on this device is the only way in', async () => {
+    const a = await tab()
+    await a.createVaultWithPasskey()
+    expect(await a.lockVault()).toBe(true)
+    await a.unlockWithPasskey()
+    await a.setRememberDevice(true)
+    const b = await tab()
+    expect(await b.getVaultState()).toBe('unlocked')
+    await b.disablePasskeyUnlock()
+
+    expect(await a.lockVault()).toBe(false)
+    expect(await a.getVaultState()).toBe('unlocked')
+  })
+})
+
 describe('an encrypted copy of a vault with records of earlier versions', () => {
   it('holds a card with a property left undefined, and counts a record it cannot hold', async () => {
     await storage.createVault('Secret123')
