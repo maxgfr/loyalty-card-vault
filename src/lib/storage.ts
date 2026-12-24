@@ -1748,7 +1748,8 @@ export async function getSettings(): Promise<AppSettings> {
 /**
  * Save a loyalty card, sealed under the vault key. Refused (nothing written) when the vault got
  * another key in another tab meanwhile: this tab is locked then. A copy edited later than `card`
- * (in another tab) is never overwritten: it only takes when the card was last opened.
+ * (in another tab) is never overwritten: it only takes when the card was last opened. A card that
+ * was opened (`lastUsedAt`) and is no longer in the vault was deleted in another tab: it stays so.
  * @throws VaultLockedError, VaultKeyChangedError
  */
 export async function saveCard(card: LoyaltyCard): Promise<void> {
@@ -1756,6 +1757,7 @@ export async function saveCard(card: LoyaltyCard): Promise<void> {
   await retryOnChange(async () => {
     const snapshot = await readCards([card.id])
     const stored = await readStoredCard(current.key, card.id, snapshot.values.get(card.id))
+    if (card.lastUsedAt !== undefined && snapshot.values.get(card.id) === undefined) return
     const kept =
       stored && editedAt(stored) > editedAt(card)
         ? { ...stored, lastUsedAt: Math.max(stored.lastUsedAt ?? 0, card.lastUsedAt ?? 0) }

@@ -736,6 +736,23 @@ describe('a password change while another tab changes the ways in', () => {
   })
 })
 
+describe('a card deleted in another tab', () => {
+  it('does not come back when a tab that still shows it opens it', async () => {
+    const a = await tab()
+    await a.createVaultWithoutLock()
+    await a.saveCard(card('gone', '111'))
+    await a.saveCard(card('used', '222'))
+    const b = await tab()
+    expect(await b.getVaultState()).toBe('unlocked')
+    await b.deleteCard('gone')
+
+    await a.saveCard({ ...card('gone', '111'), lastUsedAt: Date.now() })
+    expect(await rawCard('gone')).toBeUndefined()
+    await a.saveCard({ ...card('used', '222'), lastUsedAt: 5000 })
+    expect((await b.getAllCards()).map(c => [c.id, c.lastUsedAt])).toEqual([['used', 5000]])
+  })
+})
+
 describe('an encrypted copy of a vault with records of earlier versions', () => {
   it('holds a card with a property left undefined, and counts a record it cannot hold', async () => {
     await storage.createVault('Secret123')
