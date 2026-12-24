@@ -1,3 +1,14 @@
+## [1.17.4](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.3...v1.17.4) (2026-12-24)
+
+### Bug Fixes
+
+* **cards:** opening a card never brings back one deleted in another tab ([7f491e3](https://github.com/maxgfr/loyalty-card-vault/commit/7f491e337c82132b03ba80efa1d68131e1ee9d21))
+* **catima:** keep the spaces that are part of a barcode ([1567f9e](https://github.com/maxgfr/loyalty-card-vault/commit/1567f9e2cc96b3b560fab736e2bb5e7faf0c92a1))
+* **update:** reload into the new version, not the one it replaces ([62b81f3](https://github.com/maxgfr/loyalty-card-vault/commit/62b81f31cea812122cad1e9e4ebce6cfb71fe6f7))
+* **vault:** do not call a vault lost when it could not be locked ([0767572](https://github.com/maxgfr/loyalty-card-vault/commit/0767572b695c34fa2d92140adcbfc91217b45d41))
+* **vault:** forget the last tag chosen when the vault is erased ([6a8543d](https://github.com/maxgfr/loyalty-card-vault/commit/6a8543dc19c00a76198d0516282bac5d9e2214fa))
+* **vault:** unlock a vault whose page was open while the app updated ([a0d0817](https://github.com/maxgfr/loyalty-card-vault/commit/a0d0817b1de8db3f6a35c945eebf21909ca9743a))
+
 ## [1.17.3](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.2...v1.17.3) (2026-12-24)
 
 ### Bug Fixes
