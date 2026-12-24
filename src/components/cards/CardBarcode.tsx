@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import bwipjs from 'bwip-js'
 import type { BarcodeFormat } from '../../types'
-import { bwipBcid } from '../../lib/barcode-render'
+import { bwipBcid, bwipText } from '../../lib/barcode-render'
 import './CardBarcode.css'
 
 interface CardBarcodeProps {
@@ -23,13 +23,13 @@ export function CardBarcode({ data, format, scale = 3 }: CardBarcodeProps) {
     if (!canvasRef.current || !data) return
 
     try {
+      const bcid = bwipBcid(format, 'qrcode')
       bwipjs.toCanvas(canvasRef.current, {
-        bcid: bwipBcid(format, 'qrcode'),
+        bcid,
         text: data,
         scale,
         height: 15,
-        includetext: true,
-        textxalign: 'center',
+        ...bwipText(bcid),
       })
       setFailure(null)
     } catch (error) {

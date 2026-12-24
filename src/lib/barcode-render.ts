@@ -21,3 +21,11 @@ export const BWIP_BCID: Readonly<Record<BarcodeFormat, string>> = {
 export function bwipBcid(format: string, fallback: string): string {
   return Object.hasOwn(BWIP_BCID, format) ? BWIP_BCID[format as BarcodeFormat] : fallback
 }
+
+/**
+ * Where the number is written. EAN and UPC have their own places for the digits, between the long guard bars:
+ * centring the number there draws it across the bars.
+ */
+export function bwipText(bcid: string): { includetext: true; textxalign?: 'center' } {
+  return /^(?:ean|upc)/.test(bcid) ? { includetext: true } : { includetext: true, textxalign: 'center' }
+}

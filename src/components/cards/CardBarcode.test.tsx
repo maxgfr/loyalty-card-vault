@@ -66,6 +66,14 @@ describe('CardBarcode', () => {
     }
   )
 
+  it('leaves the digits of EAN and UPC in their own places, off the bars', () => {
+    for (const [, data, format] of scanned) {
+      const options = renderedOptions(data, format)
+      expect(options.includetext).toBe(true)
+      expect(options.textxalign, format).toBe(/^(EAN|UPC)/.test(format) ? undefined : 'center')
+    }
+  })
+
   it('draws a QR code for a format outside the list', () => {
     const options = renderedOptions('hello', 'MAXICODE' as BarcodeFormat)
     expect(options.bcid).toBe('qrcode')

@@ -1,6 +1,6 @@
 import type { LoyaltyCard } from '../types'
 import bwipjs from 'bwip-js'
-import { bwipBcid } from './barcode-render'
+import { bwipBcid, bwipText } from './barcode-render'
 import { getReadableTextColor } from './color'
 
 /**
@@ -120,15 +120,15 @@ export async function exportCardAsImage(card: LoyaltyCard): Promise<void> {
  */
 function drawBarcode(card: LoyaltyCard, maxWidth: number, maxHeight: number): HTMLCanvasElement | null {
   const canvas = document.createElement('canvas')
+  const bcid = bwipBcid(card.barcodeFormat, 'code128')
   try {
     for (const scale of [3, 2]) {
       bwipjs.toCanvas(canvas, {
-        bcid: bwipBcid(card.barcodeFormat, 'code128'),
+        bcid,
         text: card.barcodeData,
         scale,
         height: 15,
-        includetext: true,
-        textxalign: 'center',
+        ...bwipText(bcid),
         backgroundcolor: 'ffffff',
       })
       if (canvas.width <= maxWidth && canvas.height <= maxHeight) break

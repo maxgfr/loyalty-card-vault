@@ -31,24 +31,21 @@
 }
 
 .card-list-search {
-  margin: var(--space-lg);
-  margin-bottom: var(--space-md);
+  margin: var(--space-lg) auto var(--space-md);
+  width: calc(100% - 2 * var(--space-lg));
   max-width: 600px;
-  margin-left: auto;
-  margin-right: auto;
 }
 
 .card-list-tags {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
-  margin: 0 var(--space-lg) var(--space-lg);
+  margin: 0 auto var(--space-lg);
+  width: calc(100% - 2 * var(--space-lg));
   padding: var(--space-sm);
   background: var(--color-surface-hover);
   border-radius: var(--radius-md);
   max-width: 600px;
-  margin-left: auto;
-  margin-right: auto;
 }
 
 .card-list-tag {
@@ -112,18 +109,13 @@
   }
 
   .card-list-search {
-    margin: var(--space-md);
-    margin-bottom: var(--space-sm);
-    max-width: 600px;
-    margin-left: auto;
-    margin-right: auto;
+    margin: var(--space-md) auto var(--space-sm);
+    width: calc(100% - 2 * var(--space-md));
   }
 
   .card-list-tags {
-    margin: 0 var(--space-md) var(--space-md);
-    max-width: 600px;
-    margin-left: auto;
-    margin-right: auto;
+    margin: 0 auto var(--space-md);
+    width: calc(100% - 2 * var(--space-md));
   }
 
   .card-list-grid {
