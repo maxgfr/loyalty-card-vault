@@ -1,3 +1,13 @@
+## [1.17.6](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.5...v1.17.6) (2026-12-24)
+
+### Bug Fixes
+
+* write the digits of EAN and UPC barcodes off the bars ([d8aab06](https://github.com/maxgfr/loyalty-card-vault/commit/d8aab06b3cfc8ba17e3f7193dce0cdbe3c633bba))
+
+### Documentation
+
+* show the app in a short film ([e97e17b](https://github.com/maxgfr/loyalty-card-vault/commit/e97e17b5768f1e2a8154c2ab948c7d08eea3b389))
+
 ## [1.17.5](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.4...v1.17.5) (2026-12-24)
 
 ### Bug Fixes
