@@ -1,6 +1,6 @@
 # 🎫 Loyalty Card Vault
 
-A secure Progressive Web App (PWA) for managing loyalty cards with barcode scanning and encrypted URL sharing.
+Keep your loyalty cards on your phone: scan the barcode of each card, show it at the till, and share a card by an encrypted link. An installable web app (PWA) that encrypts everything on the device.
 
 **→ [loyalty-card-vault.maxgfr.fr](https://loyalty-card-vault.maxgfr.fr/)**
 
@@ -8,6 +8,8 @@ A secure Progressive Web App (PWA) for managing loyalty cards with barcode scann
 ![React 19](https://img.shields.io/badge/React-19-blue)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)
 ![Tests](https://img.shields.io/badge/Tests-Vitest%20%2B%20Playwright-success)
+
+[![Demo: a plastic loyalty card is scanned with the camera, saved with a name and a color, shown at the till, then shared by link](docs/demo.webp)](https://loyalty-card-vault.maxgfr.fr/)
 
 ## ✨ Features
 
