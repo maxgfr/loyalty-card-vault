@@ -1,3 +1,9 @@
+## [1.17.2](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.1...v1.17.2) (2026-12-24)
+
+### Bug Fixes
+
+* move "Tap to flip" off the label of the card ([d79fef6](https://github.com/maxgfr/loyalty-card-vault/commit/d79fef690791f679244d74d2d9789e9678dbeb23))
+
 ## [1.17.1](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.0...v1.17.1) (2026-12-23)
 
 ### Bug Fixes
