@@ -175,6 +175,15 @@ describe('catima', () => {
       expect(card.notes).toMatch(/\nCard ID: ID-1$/)
     })
 
+    it('keeps the spaces of a barcode that holds some: they are part of what is scanned', () => {
+      const [qr, ean, blank] = parseCatimaCSV(
+        `${CARDS_HEADER}\n1,Gym,,,,,, A42 ,,QR_CODE,,,0,0,0\n2,Shop,,,,,, 3560070000001 ,,EAN_13,,,0,0,0\n3,None,,,,,,  ,,QR_CODE,,,0,0,0\n`
+      )
+      expect(qr).toMatchObject({ barcodeData: ' A42 ', barcodeFormat: 'QR_CODE' })
+      expect(ean).toMatchObject({ barcodeData: '3560070000001', barcodeFormat: 'EAN_13' })
+      expect(blank).toBeUndefined()
+    })
+
     it('skips cards without a card id', () => {
       const cards = parseCatimaCSV(`${CARDS_HEADER}\n1,Empty,,,,,,,,,,,0,0,0\n`)
       expect(cards).toEqual([])

@@ -194,11 +194,18 @@ function withCodabarGuards(type: string, data: string): string {
   return isValidBarcode(`A${data}A`, 'CODABAR') ? `A${data}A` : data
 }
 
+/** The barcode as Catima holds it, its spaces included; without them when its format has none. */
+function barcodeText(type: string, data: string): string {
+  const format = CATIMA_FORMATS[type.trim().toUpperCase()]
+  return format && isValidBarcode(data, format) ? data : data.trim()
+}
+
 function toCard(record: Record<string, string>, groups: string[]): CardInput | null {
   const cardId = (record.cardid ?? '').trim()
   const barcodeId = (record.barcodeid ?? '').trim()
-  const barcodeData = withCodabarGuards(record.barcodetype ?? '', barcodeId || cardId)
-  if (!barcodeData) return null
+  if (!barcodeId && !cardId) return null
+  const type = record.barcodetype ?? ''
+  const barcodeData = withCodabarGuards(type, barcodeText(type, (barcodeId ? record.barcodeid : record.cardid) ?? ''))
 
   const name = (record.store ?? '').trim().slice(0, MAX_NAME) || 'Catima card'
 
