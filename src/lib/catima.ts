@@ -1,4 +1,5 @@
 import type { BarcodeFormat, LoyaltyCard } from '../types'
+import { wasReplaced } from './app-update'
 import { generateId } from './crypto'
 import { generateColorFromString } from './smart-detection'
 import { getAllCards, importCardsRaw } from './storage'
@@ -276,19 +277,29 @@ function isZip(bytes: Uint8Array): boolean {
   return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04
 }
 
-/**
- * Extract `catima.csv` from a Catima ZIP export
- * @throws CatimaPasswordError when the archive is encrypted and the password is missing or wrong
- */
-async function readCatimaZip(bytes: Uint8Array, password?: string): Promise<string> {
-  const { ZipReader, Uint8ArrayReader, Uint8ArrayWriter, configure } = await import('@zip.js/zip.js')
+async function loadZip() {
+  const zip = await import('@zip.js/zip.js')
   // zip.js's WebAssembly (AES, inflate) served by the app itself: the Content Security Policy lets
   // fetch reach the app's origin only, not the data: URI zip.js would load it from otherwise. The
   // unit tests (Node, no server) keep that data: URI.
   if (import.meta.env.MODE !== 'test') {
     const { default: wasmURI } = await import('@zip.js/zip.js/dist/zip-module.wasm?url')
-    configure({ wasmURI })
+    zip.configure({ wasmURI })
   }
+  return zip
+}
+
+/**
+ * Extract `catima.csv` from a Catima ZIP export
+ * @throws CatimaPasswordError when the archive is encrypted and the password is missing or wrong
+ */
+async function readCatimaZip(bytes: Uint8Array, password?: string): Promise<string> {
+  const { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } = await loadZip().catch((error: unknown) => {
+    // Trying again on this page would fail every time
+    throw wasReplaced()
+      ? new Error('The app was updated in the meantime: tap "Update App" below, then import the file again')
+      : error
+  })
   const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false })
   try {
     const entries = await reader.getEntries()

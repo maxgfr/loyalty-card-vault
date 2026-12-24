@@ -245,3 +245,30 @@ describe('catima', () => {
     })
   })
 })
+
+describe('a zip.js that cannot be loaded', () => {
+  const importOnPage = async (replaced: boolean) => {
+    vi.resetModules()
+    vi.doMock('@zip.js/zip.js', () => {
+      throw new Error('Failed to fetch dynamically imported module')
+    })
+    vi.doMock('./app-update', () => ({ wasReplaced: () => replaced }))
+    const page = await import('./catima')
+    return page.importCatima(await makeZip(CATIMA_V2))
+  }
+  afterEach(() => {
+    vi.doUnmock('@zip.js/zip.js')
+    vi.doUnmock('./app-update')
+    vi.resetModules()
+  })
+
+  it('says what to do on a page whose version was replaced', async () => {
+    expect(await importOnPage(true)).toMatchObject({ success: false, cardCount: 0, error: expect.stringContaining('Update App') })
+  })
+
+  it('gives the reason otherwise', async () => {
+    const result = await importOnPage(false)
+    expect(result.success).toBe(false)
+    expect(result.error).not.toContain('Update App')
+  })
+})

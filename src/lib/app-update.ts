@@ -25,6 +25,11 @@ if (typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) {
   })
 }
 
+/** Whether a file of the app that cannot be fetched is one that the new version removed. */
+export function wasReplaced(): boolean {
+  return replaced
+}
+
 /**
  * To call when something failed: reloads a page whose version was replaced, since trying again
  * there fails every time (the encryption is only fetched when it is first used).
