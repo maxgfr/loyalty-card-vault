@@ -1,3 +1,9 @@
+## [1.17.3](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.2...v1.17.3) (2026-12-24)
+
+### Bug Fixes
+
+* **deps:** bump [@zip](https://github.com/zip).js/zip.js ([#65](https://github.com/maxgfr/loyalty-card-vault/issues/65)) ([a2e9a36](https://github.com/maxgfr/loyalty-card-vault/commit/a2e9a365e07f94cef25b3c97b1dfe3c1c7017899))
+
 ## [1.17.2](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.1...v1.17.2) (2026-12-24)
 
 ### Bug Fixes
