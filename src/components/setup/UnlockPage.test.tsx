@@ -80,6 +80,22 @@ describe('UnlockPage', () => {
     expect(storage.clearAllData).toHaveBeenCalledOnce()
   })
 
+  it('erasing forgets the tag the list was filtered by, which was not encrypted', async () => {
+    localStorage.setItem('loyalty-card-vault:selected-tag', 'Pharmacy')
+    localStorage.setItem('another-app:key', 'kept')
+    const onErased = vi.fn()
+    render(<UnlockPage onUnlock={vi.fn()} onErased={onErased} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Forgot your password?' }))
+    fireEvent.click(screen.getByTestId('save-encrypted-copy'))
+    await screen.findByRole('button', { name: 'Save the Encrypted Copy Again' })
+    fireEvent.click(screen.getByTestId('erase-file-checked'))
+    fireEvent.change(screen.getByTestId('erase-confirm'), { target: { value: 'erase' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Erase All Cards' }))
+    await waitFor(() => expect(onErased).toHaveBeenCalledOnce())
+    expect(localStorage.getItem('loyalty-card-vault:selected-tag')).toBeNull()
+    expect(localStorage.getItem('another-app:key')).toBe('kept')
+  })
+
   it('never says that the copy is saved, and does not erase until the file is said to be checked', async () => {
     render(<UnlockPage onUnlock={vi.fn()} onErased={vi.fn()} />)
 

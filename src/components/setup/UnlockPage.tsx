@@ -22,6 +22,7 @@ import {
 import { downloadBackup } from '../../lib/backup'
 import { FORMER_HOST, isPasskeyAvailable, openFormerAddress, type PasskeyPlace } from '../../lib/passkey'
 import { updateApp } from '../../lib/app-update'
+import { forgetSiteKeys } from '../../lib/site-reset'
 import { passwordSchema } from '../../lib/validation'
 import { passkeyErrorMessage } from './passkeyMessages'
 import './SetupPage.css'
@@ -218,6 +219,7 @@ export function UnlockPage({ onUnlock, onErased, promptPasskey = true }: UnlockP
     setIsErasing(true)
     try {
       await clearAllData()
+      forgetSiteKeys()
       closeForgot()
       onErased()
     } catch {
