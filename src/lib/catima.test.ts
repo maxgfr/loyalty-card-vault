@@ -214,6 +214,19 @@ describe('catima', () => {
       await expect(readCatimaFile(zip, 'wrong')).rejects.toThrow('Incorrect password')
       expect(await readCatimaFile(zip, 'secret')).toHaveLength(4)
     })
+
+    // ZipCrypto tells a wrong password by one byte: these ones pass for the right one
+    it.each([
+      ['deflated', 'wrong12', 'UEsDBBQADQAIAIqKm10AAAAAAAAAAAAAAAAKAAAAY2F0aW1hLmNzdrBcGLO1Egj0bYUxiRYEaFRU7kVCX+qg3Ch93L6M01b6KT57YnIM/Eg+BOdQSwcIHPSpsisAAAAdAAAAUEsBAgADFAANAAgAioqbXRz0qbIrAAAAHQAAAAoAAAAAAAAAAAAAAKSBAAAAAGNhdGltYS5jc3ZQSwUGAAAAAAEAAQA4AAAAYwAAAAAA'],
+      ['stored', 'wrong382', 'UEsDBBQACQAAAIqKm10AAAAAAAAAAAAAAAAKAAAAY2F0aW1hLmNzdp0fRde4WTrbsdM45idgZvtoTb/JCuNL4scEFrNF96ZTS448oTtPYXWOUEsHCBz0qbIpAAAAHQAAAFBLAQIAAxQACQAAAIqKm10c9KmyKQAAAB0AAAAKAAAAAAAAAAAAAACkgQAAAABjYXRpbWEuY3N2UEsFBgAAAAABAAEAOAAAAGEAAAAAAA=='],
+    ])('asks again for a wrong password that passes the check of a %s archive', async (_, password, base64) => {
+      const zip = new Blob([Uint8Array.from(atob(base64), c => c.charCodeAt(0))])
+      expect(await readCatimaFile(zip, 'secret')).toHaveLength(1)
+      const result = await importCatima(zip, password)
+      expect(result).toMatchObject({ success: false, needsPassword: true })
+      expect(result.error).toContain('Incorrect password')
+      expect(importCardsRaw).not.toHaveBeenCalled()
+    })
   })
 
   describe('importCatima', () => {

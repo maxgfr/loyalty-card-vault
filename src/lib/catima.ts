@@ -316,9 +316,11 @@ async function readCatimaZip(bytes: Uint8Array, password?: string): Promise<stri
     }
 
     try {
-      return new TextDecoder().decode(await entry.getData(new Uint8ArrayWriter(), { password }))
+      const { encrypted } = entry
+      return new TextDecoder().decode(await entry.getData(new Uint8ArrayWriter(), { password, checkCrc32: encrypted }))
     } catch (error) {
-      if (entry.encrypted && error instanceof Error && /password|signature/i.test(error.message)) {
+      // ZipCrypto compares one byte: 1 wrong password in 256 passes, and opens something else than the export
+      if (entry.encrypted && error instanceof Error && /^Invalid (password|authentication|compressed|crc32)/i.test(error.message)) {
         throw new CatimaPasswordError('Incorrect password for this Catima export')
       }
       throw error
