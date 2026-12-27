@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { Input } from '../ui/Input'
 import { ShareURLModal } from '../share/ShareURLModal'
+import { SyncPanel } from '../sync/SyncPanel'
 import { BackupPasswordRequiredError, exportBackup, importBackup, downloadBackup } from '../../lib/backup'
 import { importCatima } from '../../lib/catima'
 import {
@@ -31,6 +32,7 @@ import { FORMER_PASSKEY_IN_SETTINGS, passkeyErrorMessage } from '../setup/passke
 import { createShareURL } from '../../lib/share-url'
 import { APP_VERSION } from '../../lib/version'
 import { resetSiteData } from '../../lib/site-reset'
+import { sync } from '../../lib/sync-switch'
 import { updateApp } from '../../lib/app-update'
 import { EraseConfirm } from '../ui/EraseConfirm'
 import { CHECK_THE_FILE, copySkippedMessage, isEraseConfirmed, unreadableMessage } from '../ui/eraseConfirmation'
@@ -52,6 +54,8 @@ interface BeforeInstallPromptEvent extends Event {
 type ThemeOption = 'light' | 'dark' | 'auto'
 
 export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPageProps) {
+  const [showSync, setShowSync] = useState(sync.isSetUp)
+  const [isSynced, setIsSynced] = useState(sync.isSetUp)
   const [showResetModal, setShowResetModal] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [settings, setSettings] = useState<AppSettings | null>(null)
@@ -64,6 +68,8 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   const [fileChecked, setFileChecked] = useState(false)
   /** Records no backup can hold, counted when the reset dialog opens and at each export */
   const [unreadableCount, setUnreadableCount] = useState(0)
+  /** What the storage lacks, once the reset dialog is open: everything not sent yet goes with this device */
+  const [latest, setLatest] = useState<'sending' | 'sent' | 'unsent'>('sending')
   const [isUpdating, setIsUpdating] = useState(false)
   const [openHelpSection, setOpenHelpSection] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -446,6 +452,13 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
 
   const openResetModal = () => {
     setShowResetModal(true)
+    if (isSynced) {
+      setLatest('sending')
+      sync
+        .load()
+        .then(async ({ getKeep }) => (await getKeep()).sync())
+        .then(({ status }) => setLatest(status === 'done' ? 'sent' : 'unsent'), () => setLatest('unsent'))
+    }
     countUnreadableCards().then(setUnreadableCount, err => {
       console.error('Failed to check the cards:', err)
       setMessage({ type: 'error', text: 'Your cards could not all be read: a backup may not hold every one of them.' })
@@ -634,7 +647,9 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           <p className="settings-section-description" data-testid="last-backup">
             {settings.lastBackupAt
               ? `Last backup download started on this device: ${new Date(settings.lastBackupAt).toLocaleDateString(undefined, { dateStyle: 'long' })}. ${CHECK_THE_FILE}`
-              : 'No backup from this device yet. Your cards are only here: clearing the browser’s data or losing the device loses them.'}
+              : isSynced
+                ? 'No backup file from this device yet.'
+                : 'No backup from this device yet. Your cards are only here: clearing the browser’s data or losing the device loses them.'}
           </p>
           <div className="settings-actions">
             <Button variant="secondary" onClick={handleExport} fullWidth>
@@ -651,6 +666,22 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
             style={{ display: 'none' }}
             onChange={handleFileChange}
           />
+        </Card>
+
+        <Card>
+          <h3 className="settings-section-title">☁️ Your Own Storage</h3>
+          <p className="settings-section-description">
+            Keep your cards on a private GitHub repository or an S3 bucket of yours, and find them on your other
+            devices. They are encrypted first. Each device keeps its own way to open the app; the setup code brings the
+            cards to a new one, so keep it as you would a password.
+          </p>
+          {showSync ? (
+            <SyncPanel theme={settings.theme === 'auto' ? undefined : settings.theme} onSynced={setIsSynced} />
+          ) : (
+            <Button variant="secondary" onClick={() => setShowSync(true)} fullWidth>
+              Set Up Your Storage
+            </Button>
+          )}
         </Card>
 
         <Card>
@@ -893,7 +924,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
               <div className="help-info">
                 <h4>✅ How your data is protected</h4>
                 <ul>
-                  <li><strong>Local storage only</strong>: Nothing is sent over the Internet</li>
+                  <li><strong>Local storage</strong>: Nothing leaves this device unless you share a card or set up your own storage. Your cards are encrypted first</li>
                   <li><strong>Mandatory encryption</strong>: All cards are encrypted on your device with XChaCha20-Poly1305 under a random 256-bit key, itself protected by a key derived from your password with Argon2id (64 MiB, 3 passes), via pqbox. Backups and share links are encrypted the same way. Vaults, backups and links of earlier versions still open, and a vault moves to this format the first time it is unlocked</li>
                   <li><strong>Password never stored</strong>: The key exists only in memory while the vault is unlocked. A forgotten password cannot be recovered: keep a backup</li>
                   <li><strong>No lock (optional)</strong>: The app opens straight away; the key is kept on this device, so anyone holding it could read your cards. Add a password or Touch ID / Face ID at any time</li>
@@ -994,7 +1025,19 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
           This deletes every card and setting on this device. It cannot be undone, and you will need to
           go through the setup process again.
         </p>
-        <p>Export a backup first: it is the only way to get your cards back.</p>
+        <p>
+          {isSynced
+            ? 'The copy on your own storage is not deleted, but this device forgets how to open it. Copy its setup code first, or export a backup: nothing else brings your cards back.'
+            : 'Export a backup first: it is the only way to get your cards back.'}
+        </p>
+        {isSynced && (
+          <p className={latest === 'unsent' ? 'form-error' : undefined} role="status" data-testid="reset-latest">
+            {latest === 'sending' && 'Sending your latest changes to it…'}
+            {latest === 'sent' && 'It has your latest changes.'}
+            {latest === 'unsent' &&
+              'Your latest changes could not be sent to it: export a backup, or they are lost with this device.'}
+          </p>
+        )}
         <Button variant="secondary" fullWidth onClick={handleExport} disabled={isResetting} data-testid="reset-backup">
           Export a Backup First
         </Button>

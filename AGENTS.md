@@ -78,6 +78,18 @@ Feature-based structure under `src/components/`:
 - `clearAllData()` for complete reset (also locks): the only operation that deletes what it cannot read
 - Settings stored separately from card data
 
+### The User's Own Storage (`src/lib/sync.ts`)
+- [localkeep](https://github.com/maxgfr/localkeep) keeps the cards on the user's GitHub repository or S3 bucket. `sync-switch.ts` (`localkeep/switch`) is all that loads at start: `sync.ts` and localkeep are imported once sync is set up or its panel opens
+- A record is the opened card (`readCardsToSync()`), which localkeep encrypts under the key of its setup code; `writeSyncedCards()` seals what comes under this vault's key. Each device has its own vault, password and passkey: a change of password changes no record
+- The keep exists only while the vault is open: `App` closes it at each `onVaultChange()`, whatever it shows. `keep.changed` makes it too: that is how a tab opened before another one set sync up starts syncing. All that localkeep stores on the device (its settings and token, safety copies) is sealed under `getSyncKey()` (its `atRest` option), a key kept in the `syncKey` settings record, sealed under the data key and again when that one changes
+- A card that does not open is named (`unreadable`) and skipped: neither sent nor deleted there, and the panel says how many. A locked vault, or one whose key changed, makes `read` fail: never an empty list
+- Opening a card is no change of it: `markCardUsed()` writes the `lastUsed` settings record (sealed, id → time) and never the card. `lastUsedAt` in a card is what earlier versions wrote: still read, not synced
+- `mergeCards()` dates a card that neither device had after both, so that a backup of one of them does not pass for it; `importCardsRaw()` keeps the stored card when another one has its date. `writeSyncedCards()` does the same for a version put back, older than the card it replaces
+- Nothing in a record is `undefined`: a sealed one (JSON) drops it, and the difference would pass for an edit
+- Every write calls `announce()`, which tells the keep; `clearAllData()` makes it forget everything first, and erases nothing when that fails
+- Its requests leave from `localkeep.html`, a page with a policy of its own that `localkeep/vite` takes from the package: `connect-src` stays `'self'`
+- `e2e/sync.spec.ts` runs it against a GitHub in memory (`e2e/fake-github.ts`)
+
 ### Encrypted URL Sharing (`src/lib/share-url.ts`)
 **Flow**: Create share URL → Generate 16-char password (80 bits) → Encrypt cards → Encode as base64 → URL format `#/share/{encoded}`
 

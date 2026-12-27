@@ -12,6 +12,7 @@ import { useHashRouter } from './hooks/useHashRouter'
 import { useCards } from './hooks/useCards'
 import { SharePage } from './components/share/SharePage'
 import { importSharedCards } from './lib/share-import'
+import { closeSync, sync } from './lib/sync-switch'
 import {
   countPlainCards,
   getLastOpenCard,
@@ -120,7 +121,28 @@ function App() {
 
   // Another tab gave the vault a new key, erased it or set one up: this tab locks (or opens again
   // with the key kept on this device), so that it never writes under a key the vault no longer uses.
-  useEffect(() => onVaultChange(() => void refreshVaultState()), [refreshVaultState])
+  // The sync stops at once, whatever is on screen: the setup may be connecting the storage.
+  const [vaultChanges, setVaultChanges] = useState(0)
+  useEffect(
+    () =>
+      onVaultChange(() => {
+        closeSync().catch(() => {})
+        void refreshVaultState().then(() => setVaultChanges(count => count + 1))
+      }),
+    [refreshVaultState]
+  )
+
+  // Kept on the user's own storage: nothing is loaded while that is off. It stops with the lock.
+  useEffect(() => {
+    if (vault !== 'unlocked') return
+    if (sync.isSetUp()) {
+      sync
+        .load()
+        .then(({ getKeep }) => getKeep())
+        .catch(err => console.error('Failed to load the sync:', err))
+    }
+    return () => void closeSync().catch(() => {})
+  }, [vault, vaultChanges])
 
   // Once the cards are loaded after the first unlock, reopen the card that was open last time.
   useEffect(() => {
@@ -147,6 +169,13 @@ function App() {
       console.error('Failed to remember the open card:', err)
     )
   }, [vault, lastCardRestored, route])
+
+  // The card being edited: another tab, or a sync, may delete it, and what is typed must not go with it. It is
+  // forgotten with the form, and with the vault it was in.
+  const [edited, setEdited] = useState<LoyaltyCard | undefined>()
+  const editing = route.page === 'edit' && vault === 'unlocked' ? cards.find(c => c.id === route.cardId) : undefined
+  if (editing && editing !== edited) setEdited(editing)
+  if (edited && (vault !== 'unlocked' || route.page !== 'edit')) setEdited(undefined)
 
   const addToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     const id = `toast-${toastIdCounter++}`
@@ -184,6 +213,11 @@ function App() {
     await updateCard(cardId, updates, opened)
     addToast('Card updated successfully')
   }, [updateCard, addToast])
+
+  const handleAddBack = useCallback(async (card: Omit<LoyaltyCard, 'id' | 'createdAt' | 'updatedAt'>) => {
+    await addCard(card)
+    navigate({ page: 'home' })
+  }, [addCard, navigate])
 
   const handleOpenCard = useCallback((cardId: string) => {
     navigate({ page: 'card', cardId })
@@ -239,6 +273,7 @@ function App() {
   if (vault === 'none') {
     return (
       <SetupPage
+        key={vaultChanges} // Erased elsewhere while it was being set up: from the start
         plainCardCount={plainCardCount}
         fromShareLink={route.page === 'share'}
         onComplete={() => setVault('unlocked')}
@@ -307,12 +342,13 @@ function App() {
         )}
 
         {route.page === 'edit' && (() => {
-          const card = cards.find(c => c.id === route.cardId)
+          const card = cards.find(c => c.id === route.cardId) ?? (edited?.id === route.cardId ? edited : undefined)
           return card ? (
             <EditCardPage
               card={card}
               onBack={goBack}
               onUpdate={handleUpdateCard}
+              onAddBack={cards.includes(card) ? undefined : handleAddBack}
             />
           ) : (
             <div className="page-error">
@@ -323,7 +359,7 @@ function App() {
         })()}
 
         {route.page === 'settings' && (
-          <SettingsPage onBack={goBack} onRefreshCards={refreshCards} onLock={handleLock} />
+          <SettingsPage key={vaultChanges} onBack={goBack} onRefreshCards={refreshCards} onLock={handleLock} />
         )}
 
         {route.page === 'share' && (

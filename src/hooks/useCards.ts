@@ -5,6 +5,7 @@ import {
   deleteCard as deleteCardFromStorage,
   editCard,
   getAllCards,
+  markCardUsed as markCardUsedInStorage,
   onCardsChange,
   saveCard,
 } from '../lib/storage'
@@ -94,7 +95,7 @@ export function useCards(unlocked = true): UseCardsReturn {
 
       const updatedCard = await editCard(id, updates, opened ?? existingCard)
 
-      setCards(prev => prev.map(c => c.id === id ? updatedCard : c))
+      setCards(prev => prev.map(c => c.id === id ? { ...updatedCard, lastUsedAt: c.lastUsedAt } : c))
     } catch (err) {
       if (err instanceof CardConflictError) throw err
       throw new Error(err instanceof Error ? err.message : 'Failed to update card', { cause: err })
@@ -103,20 +104,13 @@ export function useCards(unlocked = true): UseCardsReturn {
 
   // Records that a card was opened without touching updatedAt, which tracks edits
   const markCardUsed = useCallback(async (id: string) => {
-    const existingCard = cards.find(c => c.id === id)
-    if (!existingCard) {
-      return
-    }
-
-    const usedCard: LoyaltyCard = { ...existingCard, lastUsedAt: Date.now() }
-
     try {
-      await saveCard(usedCard)
-      setCards(prev => prev.map(c => c.id === id ? usedCard : c))
+      const lastUsedAt = await markCardUsedInStorage(id)
+      if (lastUsedAt !== undefined) setCards(prev => prev.map(c => c.id === id ? { ...c, lastUsedAt } : c))
     } catch (err) {
       throw new Error(err instanceof Error ? err.message : 'Failed to record card usage', { cause: err })
     }
-  }, [cards])
+  }, [])
 
   const deleteCard = useCallback(async (id: string) => {
     try {

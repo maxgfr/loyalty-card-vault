@@ -3,6 +3,7 @@ import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
+import { SyncPanel } from '../sync/SyncPanel'
 import {
   createVault,
   createVaultWithPasskey,
@@ -41,6 +42,10 @@ export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, o
   const [offerPasskey, setOfferPasskey] = useState(false)
   const [isEnablingPasskey, setIsEnablingPasskey] = useState(false)
   const [showNoLock, setShowNoLock] = useState(false)
+  // The cards are on the user's own storage: it is connected once the vault exists, which keeps its settings
+  const [hasStorage, setHasStorage] = useState(false)
+  const [offerStorage, setOfferStorage] = useState(false)
+  const [isConnected, setIsConnected] = useState(false)
   const copyInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -56,7 +61,8 @@ export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, o
   const finish = () => {
     setPassword('')
     setConfirmPassword('')
-    onComplete()
+    if (hasStorage) setOfferStorage(true)
+    else onComplete()
   }
 
   const creationError = () =>
@@ -69,7 +75,7 @@ export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, o
     setIsCreating(true)
     try {
       await createVaultWithPasskey()
-      onComplete()
+      finish()
     } catch (err) {
       // A dismissed prompt creates nothing and says nothing
       const fromPasskey = err instanceof PasskeyCancelledError || err instanceof PasskeyUnsupportedError
@@ -85,7 +91,7 @@ export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, o
     try {
       await createVaultWithoutLock()
       setShowNoLock(false)
-      onComplete()
+      finish()
     } catch {
       setShowNoLock(false)
       setError(creationError())
@@ -225,12 +231,50 @@ export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, o
     </p>
   )
 
+  const storageNote =
+    plainCardCount === 0 &&
+    (hasStorage ? (
+      <p className="setup-info-description" role="status">
+        <strong>Step 1 of 2.</strong> Choose how the app opens on this device: it does not have to be as on your other
+        devices. Then connect your storage, and your cards come back.
+      </p>
+    ) : (
+      <Button type="button" variant="secondary" fullWidth disabled={isCreating} onClick={() => setHasStorage(true)}>
+        I Already Have Cards on My Storage
+      </Button>
+    ))
+
   const migrationNote = plainCardCount > 0 && (
     <p className="setup-info-description" data-testid="setup-migration">
       {plainCardCount === 1 ? 'Your card is' : `Your ${plainCardCount} cards are`} currently stored
       unencrypted. They will be encrypted once you choose how to unlock them.
     </p>
   )
+
+  if (offerStorage) {
+    return (
+      <div className="setup-page">
+        <div className="setup-content">
+          <div className="setup-header">
+            <h1 className="setup-title">Connect Your Storage</h1>
+            <p className="setup-subtitle">
+              Step 2 of 2. On another device, copy the setup code from Settings. Then open “I already set this up” here,
+              and paste it.
+            </p>
+          </div>
+
+          <Card className="setup-card">
+            <div className="setup-form" data-testid="setup-storage">
+              <SyncPanel onSynced={setIsConnected} />
+              <Button variant={isConnected ? 'primary' : 'ghost'} fullWidth onClick={onComplete}>
+                {isConnected ? 'See My Cards' : 'Do This Later in Settings'}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      </div>
+    )
+  }
 
   if (offerPasskey) {
     return (
@@ -289,6 +333,7 @@ export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, o
 
           <Card className="setup-card">
             <div className="setup-form" data-testid="setup-choice">
+              {storageNote}
               <div className="setup-info">
                 {shareNote}
                 <h2 className="setup-info-title">🔒 Secure Encryption</h2>
@@ -349,6 +394,7 @@ export function SetupPage({ plainCardCount, fromShareLink = false, onComplete, o
 
         <Card className="setup-card">
           <form onSubmit={handleSubmit} className="setup-form" data-testid="setup-form">
+            {storageNote}
             <div className="setup-info">
               {shareNote}
               <h2 className="setup-info-title">🔒 Secure Encryption</h2>

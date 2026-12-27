@@ -54,6 +54,14 @@ server {
         add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     }
 
+    # The page that carries the sync: the app frames it, and it reaches the user's own storage (csp.ts,
+    # COURIER_POLICY_HEADER).
+    location = /localkeep.html {
+        expires -1;
+        add_header Cache-Control "public, must-revalidate, proxy-revalidate";
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'self'" always;
+    }
+
     # The about pages are plain HTML and carry a stricter policy of their own, in a <meta> tag.
     location ^~ /about/ {
         try_files \$uri \$uri/ =404;

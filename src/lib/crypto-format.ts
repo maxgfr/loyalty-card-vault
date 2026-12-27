@@ -29,6 +29,10 @@ export const LABELS = {
   passkeyPrf: label('passkey-prf'),
   /** The data key, sealed (AES-GCM) under a vault's 1.12 key while a 1.12 way in is left */
   legacyBridge: label('legacy-bridge'),
+  /** When each card was last opened */
+  lastUsed: label('last-used'),
+  /** The key of what localkeep stores on this device */
+  syncKey: label('sync-key'),
   /** A backup's cards */
   backup: label('backup'),
   /** A share link's cards */

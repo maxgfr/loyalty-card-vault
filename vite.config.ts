@@ -4,6 +4,7 @@ import babel from '@rolldown/plugin-babel'
 import { VitePWA } from 'vite-plugin-pwa'
 import type { Plugin } from 'vite'
 import packageJson from './package.json'
+import { localkeepCourier } from 'localkeep/vite'
 import { CONTENT_SECURITY_POLICY } from './csp'
 
 /** The Content Security Policy, in the built index.html only (see csp.ts), right after the charset. */
@@ -35,6 +36,7 @@ export default defineConfig({
   },
   plugins: [
     contentSecurityPolicy(),
+    localkeepCourier(),
     react(),
     // React Compiler: @vitejs/plugin-react 6 no longer runs Babel itself
     babel({
@@ -92,7 +94,7 @@ export default defineConfig({
         // move.html copies the data of the former address: it always comes from the network
         // and so do the pages and the picture made for search engines
         globIgnores: ['move.html', 'about/**', 'og.png'],
-        navigateFallbackDenylist: [/^\/(?:move\.html|about(?:\/|$)|robots\.txt|sitemap\.xml|og\.png)/],
+        navigateFallbackDenylist: [/^\/(?:move\.html|localkeep\.html|about(?:\/|$)|robots\.txt|sitemap\.xml|og\.png)/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

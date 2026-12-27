@@ -421,6 +421,18 @@ describe('restoring cards', () => {
     expect((await storage.getAllCards()).map(c => c.name)).toEqual(['Recent'])
   })
 
+  it('keeps the stored copy when another one has its date, and counts it as skipped', async () => {
+    await storage.createVault('Secret123')
+    await storage.saveCard(card('merged', '111', { name: 'Renamed', notes: 'PIN 1234' }))
+    await storage.saveCard(card('same', '222', { notes: '' }))
+    const result = await storage.importCardsRaw([
+      card('merged', '111', { notes: 'PIN 1234' }),
+      card('same', '222', { lastUsedAt: 5 }),
+    ])
+    expect(result).toEqual({ imported: 1, skipped: 1 })
+    expect((await storage.getAllCards()).find(c => c.id === 'merged')?.name).toBe('Renamed')
+  })
+
   it('a backup of this vault reports the cards it skipped', async () => {
     const { exportBackup, importBackup } = await import('./backup')
     await storage.createVault('Secret123')

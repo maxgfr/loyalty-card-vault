@@ -205,7 +205,7 @@ describe('useCards', () => {
     }
 
     vi.mocked(storage.getAllCards).mockResolvedValue([existingCard])
-    vi.mocked(storage.saveCard).mockResolvedValue()
+    vi.mocked(storage.markCardUsed).mockResolvedValue(3000)
 
     const { result } = renderHook(() => useCards())
 
@@ -217,9 +217,8 @@ describe('useCards', () => {
       await result.current.markCardUsed('card-1')
     })
 
-    expect(storage.saveCard).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'card-1', updatedAt: 1000, lastUsedAt: expect.any(Number) })
-    )
+    expect(storage.markCardUsed).toHaveBeenCalledWith('card-1')
+    expect(storage.saveCard).not.toHaveBeenCalled()
     expect(result.current.cards[0].lastUsedAt).toBeGreaterThan(1000)
     expect(result.current.cards[0].updatedAt).toBe(1000)
   })
@@ -236,7 +235,7 @@ describe('useCards', () => {
       { ...baseCard, id: 'recent', name: 'Recent', updatedAt: 2000 },
       { ...baseCard, id: 'older', name: 'Older', updatedAt: 1000 },
     ])
-    vi.mocked(storage.saveCard).mockResolvedValue()
+    vi.mocked(storage.markCardUsed).mockResolvedValue(3000)
 
     const { result } = renderHook(() => useCards())
 

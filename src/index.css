@@ -21,6 +21,9 @@
   --color-warning: #f59e0b;
   --color-error: #ef4444;
   --color-error-bg: rgba(239, 68, 68, 0.1);
+  /* The accent where it is read as text, or carries some */
+  --color-accent-text: #a5b4fc;
+  --color-on-accent-text: #1a1a2e;
 
   /* Spacing */
   --space-xs: 0.25rem;
@@ -57,6 +60,8 @@
 
 /* Light Theme - via class */
 :root.theme-light {
+  --color-accent-text: #4f46e5;
+  --color-on-accent-text: #ffffff;
   --color-background: #f8fafc;
   --color-bg: #f8fafc;
   --color-bg-secondary: #ffffff;
@@ -72,6 +77,8 @@
 /* Light Theme - via system preference (when no class set) */
 @media (prefers-color-scheme: light) {
   :root:not(.theme-dark) {
+    --color-accent-text: #4f46e5;
+    --color-on-accent-text: #ffffff;
     --color-background: #f8fafc;
     --color-bg: #f8fafc;
     --color-bg-secondary: #ffffff;

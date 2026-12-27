@@ -1,0 +1,11 @@
+/* localkeep's panel, in the app's colours: the page's rules win over those of its shadow root */
+localkeep-panel {
+  --lk-accent: var(--color-accent-text);
+  --lk-on-accent: var(--color-on-accent-text);
+  --lk-bg: var(--color-surface);
+  --lk-fg: var(--color-text);
+  --lk-muted: var(--color-text-secondary);
+  --lk-radius: var(--radius-md);
+  --lk-font: var(--font-sans);
+  padding: 0;
+}

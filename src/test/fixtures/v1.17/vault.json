@@ -1,0 +1,71 @@
+{
+ "about": "What 1.17.6 (commit f0fe67a, the last version before localkeep) wrote with the password Secret123: a password vault with a passkey, whose card Library was opened. Do not edit.",
+ "version": 1,
+ "cards": [
+  [
+   "1767000000000-aaa",
+   {
+    "v": 2,
+    "data": "UFFCAjEBBRzq8acpthXt0qY87E4iV/h6Dskvatjq3WhfmPODrNMe55w/xT5QUvwcBvyxDdE4OyHJxE8r7KNhKL3JVW/tEb20VjDELfmxpvUxT9SLV8a8z08HbeJl7xDyq/iYBR+9HigtrVdHzgI5aGXIPvHaYrx2UHt+IzD90MpnShVvpDCIgfcqdcIqXKu3AZYKh3Gm7QxGCmHO9v4kX3RkQzfm5EZCM5gHZhogvnZYCm4eNrOap+ZI6SjFEaWsHrAu1HWoXB7IgG8g2I5tpviHHJY9gffjsRWzO6tGc4O9YgxB1+2ucAGbZ6VfS7Oz6HKg0A18ENFoZje5YYBwmu74kKMRUT2Xe3GMOKc="
+   }
+  ],
+  [
+   "1767000000001-bbb",
+   {
+    "v": 2,
+    "data": "UFFCAjEBxNJV+K4p2zdEZ4LLt59tRqZ8zv8y9T9tQYiRVCs2rEnJ/zW68JXRJfmAgP2ifo51kTyCPtEmNl1kYT55dFgSRAz5F07uOvfY+mRlpiDM0KSqFPhzNEXni2GE1uIerwdXoqfvFgJAAey9XD4UO8T6zvQN3guKab1kG0obhhGXm1GC7DEPoEuI1dkQ7uQusPFSOejHwBflvVWgkwuvA0ChR67tekhpSbIqs1+Fl7l8iDgCsqTNVhWnaXoHEMpbkMSaJM0lXqK1shQauiI1mD/+0Ov3oxvo7Cgwoo3HKm4PWyGhUnHHWiWt4yWVoA=="
+   }
+  ],
+  [
+   "1767000000002-ccc",
+   {
+    "v": 2,
+    "data": "UFFCAjEBFLt+erCfYKdFrkeuaCGdGs+sDwIExq2S7vs7l9sCSBDDK/9MOCLHgIXFzgwKnOh9tT5uxnvPVauclfrAAF6MTI/G2RVYm3QzSVzJ+zrQl0QGKIfAYhvKtOosZFsk5Qns0rNjfffvCe7F6B6sam1hjBI3vfT9UXuv7mc3D+Cj0gy4+vHZ/S1GCZDn7hvWrtCNLZt/2OZflpbk93BWlxiGdCMPlmMM2aJtHDh7qTHbxiggMDuvvrIOfM3q5FB2rshLd2MMr8SuOLDaqUlNK9Tlnw=="
+   }
+  ]
+ ],
+ "settings": [
+  [
+   "lastBackupAt",
+   1767200000000
+  ],
+  [
+   "lastOpenCardId",
+   "1767000000001-bbb"
+  ],
+  [
+   "passkey",
+   {
+    "version": 2,
+    "credentialId": "Y3JlZGVudGlhbA==",
+    "prfSalt": "HXA9U+iidpgcSPkMdo2rsUk/vJ+Dwjrj39CJJUq4Ohg=",
+    "rpId": "localhost",
+    "wrapped": {
+     "data": "UFFCAjEBeUblJeEbVt80NIPsKRY3b1OYKUtCUOVK30KtkvyU/uDv0Atbk7x6qP4ZJZTPR32zeZ7YyZ4fTQ1FwlDZRR80ri3IuWMFvxKpkopwqgHJJ/Cu/YBF"
+    }
+   }
+  ],
+  [
+   "theme",
+   "dark"
+  ],
+  [
+   "useEncryption",
+   true
+  ],
+  [
+   "vault",
+   {
+    "version": 2,
+    "kdf": "argon2id",
+    "salt": "mt9Z7GxZKHJ5q9C9IXd/nQ==",
+    "wrapped": {
+     "data": "UFFCAjEBsKrGuR8LG8b55sIBa0W+TG82eApwg8TSfITxNYPfcUSabB4kTZonb4pKFkH3kvyJeT+cD0sP8E8Hkfw1ET2ISmI8n3ClKjFXkwNxEOilGtY6xVUV"
+    },
+    "check": {
+     "data": "UFFCAjEBh7Hzdw5X7RKV1xc0h3Q/zrJ8kriLQSSt98rACzrEks3+McnayArWbPzgG3KYNIGhXm7MJYVpc5RgaA=="
+    }
+   }
+  ]
+ ]
+}

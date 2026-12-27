@@ -42,6 +42,7 @@ import {
   type PasskeyPlace,
 } from './passkey'
 import { sortByRecentUse } from './card-order'
+import { sync } from './sync-switch'
 import { repairCard } from './validation'
 
 /**
@@ -95,6 +96,18 @@ const BRIDGE_CONTEXT = LABELS.legacyBridge
 const DEVICE_KEY = 'vaultDeviceKey'
 /** 1.12: a non-extractable CryptoKey; 1.13: the key's bytes. Read, then replaced by DEVICE_KEY. */
 const LEGACY_DEVICE_KEY = 'deviceKey'
+/**
+ * When each card was last opened (id → time), sealed. Not in the card itself, which earlier versions wrote again each
+ * time (`lastUsedAt` is still read there): opening a card is no change of it, for another tab nor another device.
+ */
+const LAST_USED = 'lastUsed'
+/** The key that seals what localkeep stores on this device (`sync.ts`), sealed: made when its panel first opens */
+const SYNC_KEY = 'syncKey'
+/** Sealed under the data key, and again when it changes, with their contexts */
+const SEALED_SETTINGS = [
+  [LAST_USED, LABELS.lastUsed],
+  [SYNC_KEY, LABELS.syncKey],
+] as const
 /** The contexts 1.12 sealed its check, passkey record and cards with. */
 const LEGACY_CHECK_CONTEXT = 'vault-check'
 const LEGACY_PASSKEY_CONTEXT = 'vault-passkey'
@@ -189,7 +202,7 @@ interface CardVaultDB {
   }
   settings: {
     key: string
-    value: AppSettings | string | boolean | number | VaultMeta | LegacyVaultMeta | AnyPasskeyRecord | Key | CryptoKey
+    value: AppSettings | string | boolean | number | VaultMeta | LegacyVaultMeta | AnyPasskeyRecord | SealedData | Key | CryptoKey
   }
 }
 
@@ -363,6 +376,11 @@ function announceVaultChange(): void {
 }
 
 function announce(message: string): void {
+  tellOtherTabs(message)
+  sync.changed()
+}
+
+function tellOtherTabs(message: string): void {
   try {
     vaultChannel()?.postMessage(message)
   } catch (error) {
@@ -385,7 +403,7 @@ function notifyAll(listeners: Set<() => void>): void {
 }
 
 /**
- * Called when another tab wrote or deleted cards: read them again, so that this tab never shows,
+ * Called when another tab, or a sync, wrote or deleted cards: read them again, so that this tab never shows,
  * nor writes back, a copy from before.
  * @returns a function that stops listening
  */
@@ -1420,6 +1438,27 @@ async function resealCards(oldKey: Key, newKey: Key, snapshot: CardsSnapshot): P
   return writes
 }
 
+/** The writes that seal the SEALED_SETTINGS among `settings` again under `newKey`. */
+async function resealSettings(oldKey: Key, newKey: Key, settings: Map<string, unknown>): Promise<Write[]> {
+  const writes: Write[] = []
+  for (const [key, context] of SEALED_SETTINGS) {
+    const text = await openSetting(oldKey, settings.get(key), context)
+    if (text !== undefined) writes.push({ store: SETTINGS_STORE, key, value: await seal(newKey, text, context) })
+  }
+  return writes
+}
+
+/** What a sealed setting holds; undefined when there is none, or when it does not open (it is then made again). */
+async function openSetting(key: Key, sealed: unknown, context: string): Promise<string | undefined> {
+  if (!isSealedData(sealed)) return undefined
+  try {
+    return await unseal(key, sealed, context)
+  } catch (error) {
+    if (error instanceof DecryptionError) return undefined
+    throw error
+  }
+}
+
 /**
  * Unlocks the vault with its passkey (the system prompt shows). A 1.12 vault is moved to the
  * current format first, and a 1.12 passkey record is sealed again under the data key.
@@ -1615,7 +1654,7 @@ export async function setVaultPassword(newPassword: string, currentPassword?: st
     // write's transaction: a passkey set up, or a device key forgotten, in another tab meanwhile
     // makes it decide again (never a passkey record left under the old key, or a key brought back).
     await retryOnChange(async () => {
-      const ways = await readSettings([PASSKEY_KEY, DEVICE_KEY, LEGACY_DEVICE_KEY])
+      const ways = await readSettings([PASSKEY_KEY, DEVICE_KEY, LEGACY_DEVICE_KEY, LAST_USED, SYNC_KEY])
       const snapshot = await readCards()
       const settingsWrites: Write[] = [{ store: SETTINGS_STORE, key: VAULT_KEY, value: meta }]
       const found = parsePasskeyRecord(ways.get(PASSKEY_KEY))
@@ -1638,6 +1677,7 @@ export async function setVaultPassword(newPassword: string, currentPassword?: st
         settingsWrites.push({ store: SETTINGS_STORE, key: DEVICE_KEY, value: key })
         settingsWrites.push({ store: SETTINGS_STORE, key: LEGACY_DEVICE_KEY, value: undefined })
       }
+      settingsWrites.push(...(await resealSettings(current.key, key, ways)))
       const cardWrites = await resealCards(current.key, key, snapshot)
       await writeForSession(current, [...cardWrites, ...settingsWrites], {
         meta: before,
@@ -1769,8 +1809,38 @@ export async function saveCard(card: LoyaltyCard): Promise<void> {
   announce(CARDS_CHANGED)
 }
 
+async function openLastUsed(key: Key, sealed: unknown): Promise<Map<string, number>> {
+  const text = await openSetting(key, sealed, LABELS.lastUsed)
+  return new Map(text === undefined ? [] : (JSON.parse(text) as Array<[string, number]>))
+}
+
+/**
+ * Records that a card was opened. The card is not written, so that whatever another tab or a sync writes in it at the
+ * same time stays; one deleted meanwhile stays so.
+ * @returns when, or undefined for a card that is no longer there
+ * @throws VaultLockedError, VaultKeyChangedError
+ */
+export async function markCardUsed(id: string): Promise<number | undefined> {
+  const current = unlocked()
+  const at = await retryOnChange(async () => {
+    const settings = await readSettings([LAST_USED])
+    const db = await initDB()
+    const ids = new Set((await db.getAllKeys(CARDS_STORE)).map(String))
+    if (!ids.has(id)) return undefined
+    const used = await openLastUsed(current.key, settings.get(LAST_USED))
+    const at = Math.max(Date.now(), used.get(id) ?? 0)
+    used.set(id, at)
+    const text = JSON.stringify([...used].filter(([other]) => ids.has(other)))
+    const value = await seal(current.key, text, LABELS.lastUsed)
+    await writeForSession(current, [{ store: SETTINGS_STORE, key: LAST_USED, value }], { settings })
+    return at
+  })
+  if (at !== undefined) tellOtherTabs(CARDS_CHANGED)
+  return at
+}
+
 /** Fields that only make sense together: a number with its barcode format */
-const EDITED_TOGETHER: Array<Array<keyof CardEdit>> = [
+export const EDITED_TOGETHER: Array<Array<keyof CardEdit>> = [
   ['name', 'storeName'],
   ['barcodeData', 'barcodeFormat'],
   ['color'],
@@ -1779,18 +1849,24 @@ const EDITED_TOGETHER: Array<Array<keyof CardEdit>> = [
 ]
 
 /** Whether two values of a card's field are the same; a missing one is an empty one. */
-function sameField(a: unknown, b: unknown): boolean {
+export function sameField(a: unknown, b: unknown): boolean {
   const text = (value: unknown) => (value === undefined || value === '' ? '[]' : JSON.stringify(value))
   return text(a) === text(b)
+}
+
+/** Whether two copies of a card say the same, whenever each was edited or last opened. */
+export function sameContents(a: LoyaltyCard, b: LoyaltyCard): boolean {
+  const fields = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof LoyaltyCard>
+  return [...fields].every(field => field === 'updatedAt' || field === 'lastUsedAt' || sameField(a[field], b[field]))
 }
 
 /**
  * Changes a card: only the fields of `updates` that differ from `opened`, the card as it was when
  * the edit started, on top of the card as it is in the vault now. An edit made meanwhile in another
- * tab is kept, unless it is of the same field: which one wins is not decided here. The new
- * `updatedAt` is always later than the stored one, even one of the future (a backup from a device
+ * tab is kept, unless it is of the same field: which one wins is not decided here. Without a change nothing is
+ * written; otherwise the new `updatedAt` is always later than the stored one, even one of the future (a backup from a device
  * whose clock was ahead).
- * @returns the card as it was written
+ * @returns the card as it is in the vault now
  * @throws CardConflictError (nothing is written), VaultLockedError, VaultKeyChangedError
  */
 export async function editCard(id: string, updates: CardEdit, opened: CardEdit): Promise<LoyaltyCard> {
@@ -1815,6 +1891,8 @@ export async function editCard(id: string, updates: CardEdit, opened: CardEdit):
     }
     if (Object.keys(conflicts).length > 0) throw new CardConflictError(conflicts)
 
+    // Saved as it was: a later date would pass for an edit, and undo a deletion made on another device
+    if (sameContents({ ...stored, ...changes }, stored)) return stored
     const card: LoyaltyCard = { ...stored, ...changes, updatedAt: Math.max(Date.now(), editedAt(stored) + 1) }
     const sealed = await sealCard(current.key, card)
     await writeForSession(current, [{ store: CARDS_STORE, key: id, value: sealed }], { cards: snapshot })
@@ -1853,17 +1931,17 @@ interface CardsRead {
 }
 
 async function readAllCards(key: Key): Promise<CardsRead> {
-  const db = await initDB()
-  const ids = await db.getAllKeys(CARDS_STORE)
+  // Read at once, then opened: a sync may write meanwhile, and one card would go before the other comes
+  const { values } = await readCards()
   const cards: LoyaltyCard[] = []
   const strays: LoyaltyCard[] = []
   let unreadable = 0
 
-  for (const id of ids) {
-    const value = await db.get(CARDS_STORE, id)
-    if (!value) continue
+  for (const [id, stored] of values) {
+    if (!stored) continue
+    const value = stored as StoredCard
     if (isSealed(value)) {
-      const card = await readStoredCard(key, String(id), value)
+      const card = await readStoredCard(key, id, value)
       if (card) {
         cards.push(repairCard({ ...card }))
       } else {
@@ -1901,6 +1979,11 @@ export async function getAllCards(): Promise<LoyaltyCard[]> {
   try {
     const { cards, strays } = await readAllCards(key)
     for (const card of strays) await saveCard(card)
+    const used = await openLastUsed(key, (await readSettings([LAST_USED])).get(LAST_USED))
+    for (const card of cards) {
+      const at = used.get(card.id)
+      if (at !== undefined) card.lastUsedAt = Math.max(at, card.lastUsedAt ?? 0)
+    }
 
     return sortByRecentUse(cards)
   } catch (error) {
@@ -1924,21 +2007,30 @@ export interface ImportResult {
   imported: number
   /**
    * Cards left out: a more recently edited copy was kept (the one in the vault, or a later one in
-   * the list), or the vault holds a record under that id that this version cannot read (kept as it is)
+   * the list), the vault's says something else with the same date, or the vault holds a record
+   * under that id that this version cannot read (kept as it is)
    */
   skipped: number
 }
 
 /** When a card was last edited (0 when unknown). */
-function editedAt(card: LoyaltyCard): number {
+export function editedAt(card: LoyaltyCard): number {
   const value = Number(card.updatedAt)
   return Number.isFinite(value) ? value : 0
+}
+
+/** Whether an imported card takes the place of the vault's (null: a record this version cannot read). */
+function replaces(card: LoyaltyCard, stored: LoyaltyCard | null): boolean {
+  if (!stored) return false
+  if (editedAt(card) !== editedAt(stored)) return editedAt(card) > editedAt(stored)
+  return sameContents(repairCard({ ...card }), repairCard({ ...stored }))
 }
 
 /**
  * Store cards (restore, Catima or shared import), sealed under the vault key, in one transaction.
  * A card whose stored copy was edited more recently (`updatedAt`) is skipped, and so is one whose
  * id holds a record this version cannot read: nothing newer, nothing unreadable, is overwritten.
+ * With the same date and other contents, nothing tells which is the later: the stored one stays.
  * @throws VaultLockedError, VaultKeyChangedError (nothing is written then)
  */
 export async function importCardsRaw(cards: LoyaltyCard[]): Promise<ImportResult> {
@@ -1960,7 +2052,8 @@ export async function importCardsRaw(cards: LoyaltyCard[]): Promise<ImportResult
     let skipped = 0
     for (const card of valid) {
       const winner = winners.get(card.id)
-      if (winner && (!winner.card || editedAt(winner.card) > editedAt(card))) {
+      const older = winner?.incoming && winner.card && editedAt(winner.card) > editedAt(card)
+      if (older || (winner && !winner.incoming && !replaces(card, winner.card))) {
         skipped++
         continue
       }
@@ -2062,8 +2155,8 @@ export interface EncryptedVaultCopy {
   settings: Array<[string, unknown]>
 }
 
-/** Never copied: the keys kept on this device open the vault by themselves. */
-const NOT_COPIED = new Set([DEVICE_KEY, LEGACY_DEVICE_KEY])
+/** Never copied: the keys kept on this device open the vault by themselves, and SYNC_KEY opens nothing elsewhere. */
+const NOT_COPIED = new Set([DEVICE_KEY, LEGACY_DEVICE_KEY, SYNC_KEY])
 
 /**
  * What JSON holds as it is: records, strings, numbers, booleans (never keys or bytes). A property
@@ -2163,10 +2256,115 @@ export async function restoreEncryptedCopy(text: string): Promise<void> {
 }
 
 /**
- * Clear all data (cards, settings and the vault itself), then lock. The other tabs are told.
+ * A card without when it was last opened: each device has its own. As it comes out of a sealed record, where nothing is
+ * `undefined`, also when it is still in clear.
+ */
+function toSync(card: LoyaltyCard): LoyaltyCard {
+  return JSON.parse(JSON.stringify({ ...card, lastUsedAt: undefined })) as LoyaltyCard
+}
+
+/**
+ * Every card, opened, by id, for `sync.ts`. One that does not open (damaged, or of a format this version does not know)
+ * is only named: it must neither replace a copy that can be read elsewhere, nor pass for deleted.
+ * @throws VaultLockedError, VaultKeyChangedError
+ */
+export async function readCardsToSync(): Promise<{ cards: Map<string, LoyaltyCard>; unreadable: Set<string> }> {
+  const current = unlocked()
+  const { values } = await readCards()
+  const cards = new Map<string, LoyaltyCard>()
+  const unreadable = new Set<string>()
+  for (const [id, value] of values) {
+    const card = await readStoredCard(current.key, id, value)
+    if (card) cards.set(id, toSync(card))
+    else unreadable.add(id)
+  }
+  // Under another key since, every card would look damaged
+  if (session?.key !== current.key) throw new VaultLockedError()
+  if (!usesKeyOf(await readRawMeta(), current.meta)) throw new VaultKeyChangedError()
+  return { cards, unreadable }
+}
+
+/**
+ * Writes and deletes the cards that a sync brings, sealed under this vault's key, in one transaction. The cards here are
+ * told apart from `expected` once opened, and the records they were in are compared again where it writes.
+ * One that an import would not take, being older than the card here, is a version the user puts back: it is dated after
+ * that card, or an older backup would undo the choice.
+ * @param expected these cards as `readCardsToSync` gave them, absent when there was none
+ * @param wrote called when all is written, but one was given another date: read them again
+ * @returns false then, and when one of them is not as `expected` any more: nothing is written
+ * @throws VaultLockedError, VaultKeyChangedError
+ */
+export async function writeSyncedCards(
+  put: Map<string, LoyaltyCard>,
+  remove: string[],
+  expected: Map<string, LoyaltyCard>,
+  wrote: () => void = () => {}
+): Promise<boolean> {
+  const current = unlocked()
+  const snapshot = await readCards([...put.keys(), ...remove])
+  const writes: Write[] = []
+  let asGiven = true
+  for (const [id, value] of snapshot.values) {
+    const here = value === undefined ? undefined : await readStoredCard(current.key, id, value)
+    if (here === null || !sameRecord(here && toSync(here), expected.get(id))) return false
+    let card = put.get(id)
+    if (card && here && !replaces(card, here)) {
+      card = { ...card, updatedAt: editedAt(here) + 1 }
+      asGiven = false
+    }
+    writes.push({
+      store: CARDS_STORE,
+      key: id,
+      value: card && (await sealCard(current.key, { ...card, id, lastUsedAt: here?.lastUsedAt })),
+    })
+  }
+  try {
+    await writeForSession(current, writes, { cards: snapshot })
+  } catch (error) {
+    if (error instanceof ChangedMeanwhileError) return false
+    throw error
+  }
+  notifyAll(cardListeners)
+  tellOtherTabs(CARDS_CHANGED)
+  if (!asGiven) wrote()
+  return asGiven
+}
+
+/**
+ * The key that seals what localkeep stores on this device: its settings, the token of the storage and its safety copies
+ * then open with the vault, and follow it from one password to the next.
+ * @param beforeNew called when there is none, or when it is lost (a tab of an earlier version changed the password):
+ * what was sealed under it opens no more
+ * @throws VaultLockedError, VaultKeyChangedError
+ */
+export async function getSyncKey(beforeNew: () => Promise<void> = async () => {}): Promise<CryptoKey> {
+  const current = unlocked()
+  const raw = await retryOnChange(async () => {
+    const settings = await readSettings([SYNC_KEY, VAULT_KEY])
+    const text = await openSetting(current.key, settings.get(SYNC_KEY), LABELS.syncKey)
+    if (text !== undefined) return base64ToBytes(text)
+    // Not lost, but of another session's key: another tab changed the password, and this one is about to hear of it
+    if (!usesKeyOf(settings.get(VAULT_KEY), current.meta)) throw new VaultKeyChangedError()
+    await beforeNew()
+    const made = await randomKey()
+    const value = await seal(current.key, bytesToBase64(made), LABELS.syncKey)
+    await writeForSession(current, [{ store: SETTINGS_STORE, key: SYNC_KEY, value }], { settings })
+    return made as Uint8Array<ArrayBuffer>
+  })
+  try {
+    return await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
+  } finally {
+    wipe(raw)
+  }
+}
+
+/**
+ * Clear all data (cards, settings and the vault itself), then lock. The other tabs are told. What localkeep keeps here
+ * goes first, and nothing else is erased when that fails; what is on the user's own storage stays.
  * Use with caution - this will delete everything!
  */
 export async function clearAllData(): Promise<void> {
+  await sync.forget()
   const db = await initDB()
   const tx = db.transaction([CARDS_STORE, SETTINGS_STORE], 'readwrite')
   await Promise.all([tx.objectStore(CARDS_STORE).clear(), tx.objectStore(SETTINGS_STORE).clear(), tx.done])

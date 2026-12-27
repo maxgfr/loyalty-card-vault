@@ -4,6 +4,10 @@ import type { CardEdit } from '../../types'
 export const SAVE_FAILED =
   'The card could not be saved on this device. What you typed is still here: free some space, then try again.'
 
+/** The card is gone, but not what is in the form. */
+export const CARD_DELETED =
+  'This card was deleted in another tab or on another device. What you typed is still here: press Update Card to add it again, or Cancel to leave it deleted.'
+
 const FIELD_NAMES: Array<[keyof CardEdit, string]> = [
   ['name', 'Card Name'],
   ['storeName', 'Store'],

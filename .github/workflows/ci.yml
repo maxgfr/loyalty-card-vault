@@ -65,7 +65,7 @@ jobs:
 
       # The production build carries the Content Security Policy (csp.ts): the app must work under it
       - name: Run E2E tests against the production build
-        run: pnpm test:e2e app.spec.ts vault.spec.ts csp.spec.ts
+        run: pnpm test:e2e app.spec.ts vault.spec.ts csp.spec.ts sync.spec.ts
         env:
           E2E_BUILT: "1"
 
