@@ -185,6 +185,12 @@ function App() {
   const [scanned, setScanned] = useState<ScanResult | undefined>()
   if (selectedTag !== null && vault !== 'unlocked') setSelectedTag(null)
   if (scanned && (vault !== 'unlocked' || (route.page !== 'scan' && route.page !== 'add'))) setScanned(undefined)
+  // For one form only: once that is left, even for another scan, the next card starts empty
+  const [lastPage, setLastPage] = useState(route.page)
+  if (lastPage !== route.page) {
+    setLastPage(route.page)
+    if (lastPage === 'add') setScanned(undefined)
+  }
 
   const addToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     const id = `toast-${toastIdCounter++}`

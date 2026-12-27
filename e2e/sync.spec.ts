@@ -778,6 +778,49 @@ test('a damaged card that the storage does not get is said', async ({ page }) =>
   await expect(page.getByTestId('sync-left-out')).toHaveText('1 card of this device cannot be read: it is left out of the sync.')
 })
 
+test('a deleted card that is put back stays as it was put back, whatever an older backup says', async ({ page, browser }) => {
+  await connect(page, 'Bakery', 'Florist')
+  const phone = await secondDevice(browser, page)
+  await rename(page, 'Bakery', 'My bakery')
+  await sync(page)
+  await sync(phone)
+  const older = await exportBackup(phone)
+  await deleteCard(page, 'My bakery')
+  await sync(page)
+  await sync(phone)
+  await expectNames(phone, ['Florist'])
+
+  await openPanel(phone)
+  // The copies made before the card was renamed here, and before it was deleted
+  await panel(phone).getByRole('button', { name: /^Put back Before a sync/ }).last().click()
+  await expect(panel(phone).getByRole('status')).toContainText('Put back')
+  await expectNames(phone, ['Bakery', 'Florist'])
+  await sync(phone)
+  await sync(page)
+  for (const p of [page, phone]) {
+    await importBackup(p, older, p === phone ? undefined : PHONE)
+    await expect(p.getByText(/^Imported 1 card successfully \(1 kept/)).toBeVisible()
+    await expectNames(p, ['Bakery', 'Florist'])
+  }
+  await phone.context().close()
+})
+
+test('with automatic sync off, opening the reset dialog sends nothing until asked to', async ({ page }) => {
+  await connect(page, 'Bakery', 'Library')
+  await panel(page).getByRole('switch').click()
+  await expect(panel(page).getByRole('switch')).not.toBeChecked()
+  await deleteCard(page, 'Bakery')
+  const { sha } = github.files.get(FILE)!
+  await goTo(page, '/settings')
+  await page.getByRole('button', { name: 'Reset All Data' }).click()
+  const reset = page.getByTestId('reset-latest')
+  await expect(reset).toContainText('Automatic sync is off')
+  expect(github.files.get(FILE)!.sha).toBe(sha)
+  await page.getByRole('dialog').getByRole('button', { name: 'Sync Now' }).click()
+  await expect(reset).toHaveText('It has your latest changes.')
+  expect(github.files.get(FILE)!.sha).not.toBe(sha)
+})
+
 test('before a reset, what was not sent yet is, or the dialog says so', async ({ page }) => {
   await connect(page, 'Bakery')
   const reset = page.getByTestId('reset-latest')

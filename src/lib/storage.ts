@@ -2288,9 +2288,10 @@ export async function readCardsToSync(): Promise<{ cards: Map<string, LoyaltyCar
  * Writes and deletes the cards that a sync brings, sealed under this vault's key, in one transaction. The cards here are
  * told apart from `expected` once opened, and the records they were in are compared again where it writes.
  * One that an import would not take, being older than the card here, is a version the user puts back: it is dated after
- * that card, or an older backup would undo the choice.
+ * that card, or an older backup would undo the choice. For the same reason, a deleted card that is put back is dated now.
  * @param expected these cards as `readCardsToSync` gave them, absent when there was none
  * @param wrote called when all is written, but one was given another date: read them again
+ * @param putBack whether the user puts these cards back, rather than a sync
  * @returns false then, and when one of them is not as `expected` any more: nothing is written
  * @throws VaultLockedError, VaultKeyChangedError
  */
@@ -2298,7 +2299,8 @@ export async function writeSyncedCards(
   put: Map<string, LoyaltyCard>,
   remove: string[],
   expected: Map<string, LoyaltyCard>,
-  wrote: () => void = () => {}
+  wrote: () => void = () => {},
+  putBack = false
 ): Promise<boolean> {
   const current = unlocked()
   const snapshot = await readCards([...put.keys(), ...remove])
@@ -2308,8 +2310,8 @@ export async function writeSyncedCards(
     const here = value === undefined ? undefined : await readStoredCard(current.key, id, value)
     if (here === null || !sameRecord(here && toSync(here), expected.get(id))) return false
     let card = put.get(id)
-    if (card && here && !replaces(card, here)) {
-      card = { ...card, updatedAt: editedAt(here) + 1 }
+    if (card && (here ? !replaces(card, here) : putBack)) {
+      card = { ...card, updatedAt: here ? editedAt(here) + 1 : Math.max(Date.now(), editedAt(card) + 1) }
       asGiven = false
     }
     writes.push({

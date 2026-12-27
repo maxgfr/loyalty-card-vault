@@ -69,7 +69,7 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
   /** Records no backup can hold, counted when the reset dialog opens and at each export */
   const [unreadableCount, setUnreadableCount] = useState(0)
   /** What the storage lacks, once the reset dialog is open: everything not sent yet goes with this device */
-  const [latest, setLatest] = useState<'sending' | 'sent' | 'unsent'>('sending')
+  const [latest, setLatest] = useState<'sending' | 'sent' | 'unsent' | 'paused' | undefined>()
   const [isUpdating, setIsUpdating] = useState(false)
   const [openHelpSection, setOpenHelpSection] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -450,14 +450,26 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
     await runCatimaImport(catimaFile, catimaPassword)
   }
 
+  const sendLatest = async () => {
+    setLatest('sending')
+    try {
+      const { getKeep } = await sync.load()
+      const { status } = await (await getKeep()).sync()
+      setLatest(status === 'done' ? 'sent' : 'unsent')
+    } catch {
+      setLatest('unsent')
+    }
+  }
+
   const openResetModal = () => {
     setShowResetModal(true)
     if (isSynced) {
-      setLatest('sending')
+      setLatest(undefined)
       sync
         .load()
-        .then(async ({ getKeep }) => (await getKeep()).sync())
-        .then(({ status }) => setLatest(status === 'done' ? 'sent' : 'unsent'), () => setLatest('unsent'))
+        .then(({ isAutomatic }) => isAutomatic())
+        // Turned off, it sends nothing by itself: the reset may be canceled
+        .then(automatic => (automatic ? sendLatest() : setLatest('paused')), () => setLatest('unsent'))
     }
     countUnreadableCards().then(setUnreadableCount, err => {
       console.error('Failed to check the cards:', err)
@@ -671,9 +683,10 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
         <Card>
           <h3 className="settings-section-title">☁️ Your Own Storage</h3>
           <p className="settings-section-description">
-            Keep your cards on a private GitHub repository or an S3 bucket of yours, and find them on your other
-            devices. They are encrypted first. Each device keeps its own way to open the app; the setup code brings the
-            cards to a new one, so keep it as you would a password.
+            Keep your cards on a storage of yours, and find them on your other devices: a private GitHub, GitLab or
+            Codeberg repository, S3, WebDAV, or a folder that Google Drive or iCloud syncs. They are encrypted first.
+            Each device keeps its own way to open the app; the setup code brings the cards to a new one, so keep it as
+            you would a password.
           </p>
           {showSync ? (
             <SyncPanel theme={settings.theme === 'auto' ? undefined : settings.theme} onSynced={setIsSynced} />
@@ -1036,7 +1049,13 @@ export function SettingsPage({ onBack, onRefreshCards, onLock }: SettingsPagePro
             {latest === 'sent' && 'It has your latest changes.'}
             {latest === 'unsent' &&
               'Your latest changes could not be sent to it: export a backup, or they are lost with this device.'}
+            {latest === 'paused' && 'Automatic sync is off: it may not have your latest changes.'}
           </p>
+        )}
+        {isSynced && latest === 'paused' && (
+          <Button variant="secondary" fullWidth onClick={() => void sendLatest()} disabled={isResetting}>
+            Sync Now
+          </Button>
         )}
         <Button variant="secondary" fullWidth onClick={handleExport} disabled={isResetting} data-testid="reset-backup">
           Export a Backup First

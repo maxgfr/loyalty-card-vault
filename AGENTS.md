@@ -79,7 +79,7 @@ Feature-based structure under `src/components/`:
 - Settings stored separately from card data
 
 ### The User's Own Storage (`src/lib/sync.ts`)
-- [localkeep](https://github.com/maxgfr/localkeep) keeps the cards on the user's GitHub repository or S3 bucket. `sync-switch.ts` (`localkeep/switch`) is all that loads at start: `sync.ts` and localkeep are imported once sync is set up or its panel opens
+- [localkeep](https://github.com/maxgfr/localkeep) keeps the cards on the user's own storage. `sync-switch.ts` (`localkeep/switch`) is all that loads at start: `sync.ts` and localkeep are imported once sync is set up or its panel opens
 - A record is the opened card (`readCardsToSync()`), which localkeep encrypts under the key of its setup code; `writeSyncedCards()` seals what comes under this vault's key. Each device has its own vault, password and passkey: a change of password changes no record
 - The keep exists only while the vault is open: `App` closes it at each `onVaultChange()`, whatever it shows. `keep.changed` makes it too: that is how a tab opened before another one set sync up starts syncing. All that localkeep stores on the device (its settings and token, safety copies) is sealed under `getSyncKey()` (its `atRest` option), a key kept in the `syncKey` settings record, sealed under the data key and again when that one changes
 - A card that does not open is named (`unreadable`) and skipped: neither sent nor deleted there, and the panel says how many. A locked vault, or one whose key changed, makes `read` fail: never an empty list

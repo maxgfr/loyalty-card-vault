@@ -1,5 +1,5 @@
 /**
- * The cards on a storage that belongs to the user (a private GitHub repository, an S3 bucket), with localkeep, which
+ * The cards on a storage that belongs to the user (a private repository, S3, WebDAV, a folder), with localkeep, which
  * encrypts them end to end under a key of its own (the setup code). Every device keeps its own vault, with its own
  * password and passkey: neither goes there, nor the settings. What localkeep stores on this device is sealed under a
  * key that the vault keeps (`getSyncKey`), so it exists only while the vault is open.
@@ -59,6 +59,9 @@ export function mergeCards(
   return { ...card, updatedAt: editedAt(last) + 1 }
 }
 
+/** Whether the user is putting a version back, which a sync that runs at the same time does not do. */
+let isPuttingBack = () => false
+
 export const adapter: Adapter = {
   app: 'loyalty-card-vault',
   schema: 1,
@@ -73,7 +76,8 @@ export const adapter: Adapter = {
     unreadable = kept.unreadable
     return new Map([...kept.cards].map(([id, card]) => [CARDS + id, card]))
   },
-  apply: ({ put, remove, expected, wrote }) => writeSyncedCards(byId(put), remove.map(idOf), byId(expected), wrote),
+  apply: ({ put, remove, expected, wrote }) =>
+    writeSyncedCards(byId(put), remove.map(idOf), byId(expected), wrote, isPuttingBack()),
   merge: (_key, base, mine, theirs) =>
     mergeCards(base as LoyaltyCard | undefined, mine as LoyaltyCard, theirs as LoyaltyCard),
 }
@@ -85,18 +89,48 @@ async function forgetAll(): Promise<void> {
   await made.close()
 }
 
+function makeKeep(atRest: CryptoKey): Keep {
+  const made = createKeep({ adapter, atRest, courier: `${import.meta.env.BASE_URL}localkeep.html` })
+  const puttingBack = (run: (id: string) => Promise<void>) => async (id: string) => {
+    isPuttingBack = () => !made.state.syncing
+    try {
+      await run(id)
+    } finally {
+      isPuttingBack = () => false
+    }
+  }
+  made.restoreCopy = puttingBack(made.restoreCopy)
+  made.restoreAside = puttingBack(made.restoreAside)
+  return made
+}
+
 let current: Promise<Keep> | undefined
 
 /** One per page, while the vault is open. @throws VaultLockedError */
 export function getKeep(): Promise<Keep> {
   current ??= getSyncKey(forgetAll).then(
-    atRest => createKeep({ adapter, atRest, courier: `${import.meta.env.BASE_URL}localkeep.html` }),
+    makeKeep,
     error => {
       current = undefined
       throw error
     }
   )
   return current
+}
+
+/** Whether the cards are sent without being asked to. Until its settings are read, the keep says that they are not. */
+export async function isAutomatic(): Promise<boolean> {
+  const made = await getKeep()
+  if (!made.state.ready) {
+    await new Promise<void>(resolve => {
+      const leave = made.subscribe(({ ready }) => {
+        if (!ready) return
+        leave()
+        resolve()
+      })
+    })
+  }
+  return made.state.auto
 }
 
 export async function closeKeep(): Promise<void> {

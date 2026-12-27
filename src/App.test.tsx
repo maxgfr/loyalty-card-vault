@@ -125,6 +125,18 @@ describe('what is read of the cards', () => {
     expect(screen.queryByDisplayValue('4006381333931')).not.toBeInTheDocument()
   })
 
+  it('a scan that was canceled is not in the next card, added by hand', async () => {
+    location.hash = '#/scan'
+    render(<App />)
+    fireEvent.click(await screen.findByText('Point at a Card'))
+    expect(await screen.findByDisplayValue('4006381333931')).toBeInTheDocument()
+    act(() => void (location.hash = '#/scan'))
+    await screen.findByText('Point at a Card')
+    act(() => void (location.hash = '#/add'))
+    expect(await screen.findByText('Barcode Data')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('4006381333931')).not.toBeInTheDocument()
+  })
+
   it('the selected tag stays from one page to another, is written nowhere, and is gone with the lock', async () => {
     // As an earlier version left it
     localStorage.setItem('loyalty-card-vault:selected-tag', 'health')
