@@ -4,28 +4,6 @@ import { CardItem } from './CardItem'
 import { Input } from '../ui/Input'
 import './CardList.css'
 
-const SELECTED_TAG_KEY = 'loyalty-card-vault:selected-tag'
-
-function loadSelectedTag(): string | null {
-  try {
-    return localStorage.getItem(SELECTED_TAG_KEY)
-  } catch {
-    return null
-  }
-}
-
-function saveSelectedTag(tag: string | null) {
-  try {
-    if (tag) {
-      localStorage.setItem(SELECTED_TAG_KEY, tag)
-    } else {
-      localStorage.removeItem(SELECTED_TAG_KEY)
-    }
-  } catch {
-    // Storage unavailable (private mode): the selection just won't persist
-  }
-}
-
 /** What a search compares: no case, no accents, none of the spaces phone keyboards add at the end. */
 function searchable(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
@@ -34,16 +12,13 @@ function searchable(text: string): string {
 interface CardListProps {
   cards: LoyaltyCard[]
   onCardClick: (cardId: string) => void
+  /** Kept by the app from one page to another, never on the device: a tag may say as much as a card */
+  selectedTag: string | null
+  onSelectTag: (tag: string | null) => void
 }
 
-export function CardList({ cards, onCardClick }: CardListProps) {
+export function CardList({ cards, onCardClick, selectedTag, onSelectTag }: CardListProps) {
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedTag, setSelectedTagState] = useState<string | null>(loadSelectedTag)
-
-  const setSelectedTag = (tag: string | null) => {
-    setSelectedTagState(tag)
-    saveSelectedTag(tag)
-  }
 
   // Extract all unique tags from cards
   const allTags = useMemo(() => {
@@ -96,7 +71,7 @@ export function CardList({ cards, onCardClick }: CardListProps) {
                 type="button"
                 className={`card-list-tag ${!activeTag ? 'card-list-tag--active' : ''}`}
                 aria-pressed={!activeTag}
-                onClick={() => setSelectedTag(null)}
+                onClick={() => onSelectTag(null)}
               >
                 All
               </button>
@@ -106,7 +81,7 @@ export function CardList({ cards, onCardClick }: CardListProps) {
                   type="button"
                   className={`card-list-tag ${activeTag === tag ? 'card-list-tag--active' : ''}`}
                   aria-pressed={activeTag === tag}
-                  onClick={() => setSelectedTag(tag)}
+                  onClick={() => onSelectTag(tag)}
                 >
                   {tag}
                 </button>

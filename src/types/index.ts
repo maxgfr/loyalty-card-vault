@@ -86,6 +86,7 @@ export type Route =
   | { page: 'home' }
   | { page: 'card'; cardId: string }
   | { page: 'scan' }
+  /** The barcode of an address of an earlier version: this one never writes it there */
   | { page: 'add'; barcodeData?: string; barcodeFormat?: BarcodeFormat }
   | { page: 'edit'; cardId: string }
   | { page: 'settings' }

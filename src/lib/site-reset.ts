@@ -40,7 +40,7 @@ export async function resetSiteData(scope: string = appScope()): Promise<void> {
   forgetSiteKeys()
 }
 
-/** Deletes this app's localStorage keys: the tag the list was filtered by is one of the vault's, in clear. */
+/** Deletes this app's localStorage keys: earlier versions kept the tag the list was filtered by, in clear. */
 export function forgetSiteKeys(): void {
   try {
     const own: string[] = []

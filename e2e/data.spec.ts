@@ -213,6 +213,8 @@ test('a long barcode is whole in the exported image, which can be scanned back f
   await expect(page.locator('.input-label:has-text("Barcode Data") + input')).toHaveValue(number, { timeout: 15000 })
   await expect(page.locator('select.form-select')).toHaveValue('CODE_128')
   await expect(page.getByRole('button', { name: 'Add Card' })).toBeVisible()
+  // The address stays in the browser's history, which nothing encrypts
+  await expect(page).toHaveURL(/#\/add$/)
 })
 
 test('Stop turns the camera off, and leaving the page does too', async ({ page, context }) => {

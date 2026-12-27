@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import App from './App'
 import * as storage from './lib/storage'
+import type { LoyaltyCard, ScanResult } from './types'
 
 const vaultChange = vi.hoisted(() => ({ listener: null as null | (() => void) }))
 
@@ -25,6 +26,13 @@ vi.mock('./lib/storage', async importOriginal => {
     saveLastOpenCard: vi.fn(async () => {}),
   }
 })
+
+// No camera in jsdom
+vi.mock('./components/scanner/BarcodeScanner', () => ({
+  BarcodeScanner: ({ onScan }: { onScan: (result: ScanResult) => void }) => (
+    <button onClick={() => onScan({ text: '4006381333931', format: 'EAN_13', timestamp: 1 })}>Point at a Card</button>
+  ),
+}))
 
 vi.mock('./components/settings/SettingsPage', () => ({
   SettingsPage: ({ onLock }: { onLock: () => void }) => <button onClick={onLock}>Lock Now</button>,
@@ -75,5 +83,64 @@ describe('Lock Now', () => {
     expect(await screen.findByText(/Add a password or a passkey/)).toBeInTheDocument()
     expect(await screen.findByText('No cards yet')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /erase|start over|forgot/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('what is read of the cards', () => {
+  const card: LoyaltyCard = {
+    id: 'a',
+    name: 'Bakery',
+    barcodeData: '42',
+    barcodeFormat: 'QR_CODE',
+    color: '#123456',
+    tags: ['health'],
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const lock = async () => {
+    vi.mocked(storage.getVaultState).mockResolvedValue('locked')
+    await act(async () => vaultChange.listener?.())
+    await screen.findByTestId('unlock-form')
+  }
+  const unlock = async () => {
+    vi.mocked(storage.getVaultState).mockResolvedValue('unlocked')
+    await act(async () => vaultChange.listener?.())
+  }
+  beforeEach(() => {
+    vi.mocked(storage.getVaultState).mockResolvedValue('unlocked')
+    vi.mocked(storage.hasPassword).mockResolvedValue(true)
+    vi.mocked(storage.getAllCards).mockResolvedValue([card, { ...card, id: 'b', name: 'Florist', tags: [] }])
+  })
+
+  it('a scanned number goes to the form, never to the address, and is gone with the lock', async () => {
+    location.hash = '#/scan'
+    render(<App />)
+    fireEvent.click(await screen.findByText('Point at a Card'))
+    expect(await screen.findByDisplayValue('4006381333931')).toBeInTheDocument()
+    expect(location.hash).toBe('#/add')
+    await lock()
+    expect(location.hash).toBe('#/add')
+    await unlock()
+    expect(await screen.findByText('Barcode Data')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('4006381333931')).not.toBeInTheDocument()
+  })
+
+  it('the selected tag stays from one page to another, is written nowhere, and is gone with the lock', async () => {
+    // As an earlier version left it
+    localStorage.setItem('loyalty-card-vault:selected-tag', 'health')
+    location.hash = '#/'
+    render(<App />)
+    const tag = () => screen.findByRole('button', { name: 'health' })
+    expect(await tag()).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(await tag())
+    expect(screen.queryByText('Florist')).not.toBeInTheDocument()
+    act(() => void (location.hash = '#/settings'))
+    await screen.findByRole('button', { name: 'Lock Now' })
+    act(() => void (location.hash = '#/'))
+    expect(await tag()).toHaveAttribute('aria-pressed', 'true')
+    expect(localStorage).toHaveLength(0)
+    await lock()
+    await unlock()
+    expect(await tag()).toHaveAttribute('aria-pressed', 'false')
   })
 })

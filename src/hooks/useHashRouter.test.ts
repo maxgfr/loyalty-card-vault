@@ -27,4 +27,19 @@ describe('useHashRouter', () => {
       expect(renderHook(() => useHashRouter()).result.current.route).toEqual({ page: 'card', cardId })
     }
   })
+
+  it('the barcode of an address of an earlier version is read, and leaves the address and the history', async () => {
+    const add = { page: 'add', barcodeData: '4006381333931', barcodeFormat: 'EAN_13' }
+    window.location.hash = '#/add?barcodeData=4006381333931&barcodeFormat=EAN_13'
+    const { result } = renderHook(() => useHashRouter())
+    expect(result.current.route).toEqual(add)
+    expect(window.location.hash).toBe('#/add')
+
+    act(() => result.current.navigate({ page: 'home' }))
+    await waitFor(() => expect(result.current.route).toEqual({ page: 'home' }))
+    // Gone back to one, from before the update
+    window.location.hash = '#/add?barcodeData=4006381333931&barcodeFormat=EAN_13'
+    await waitFor(() => expect(result.current.route).toEqual(add))
+    expect(window.location.hash).toBe('#/add')
+  })
 })

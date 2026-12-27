@@ -12,6 +12,7 @@ import { useHashRouter } from './hooks/useHashRouter'
 import { useCards } from './hooks/useCards'
 import { SharePage } from './components/share/SharePage'
 import { importSharedCards } from './lib/share-import'
+import { forgetSiteKeys } from './lib/site-reset'
 import { closeSync, sync } from './lib/sync-switch'
 import {
   countPlainCards,
@@ -69,6 +70,8 @@ function App() {
   const [toasts, setToasts] = useState<Array<{ id: string; message: string; type?: 'success' | 'error' }>>([])
 
   const initializeApp = useCallback(async () => {
+    // Earlier versions kept the selected tag there, in clear
+    forgetSiteKeys()
     try {
       const settings = await getSettings()
       applyTheme(settings.theme)
@@ -177,6 +180,12 @@ function App() {
   if (editing && editing !== edited) setEdited(editing)
   if (edited && (vault !== 'unlocked' || route.page !== 'edit')) setEdited(undefined)
 
+  // Read from the cards, or on its way to one: in memory only, and forgotten with the lock
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const [scanned, setScanned] = useState<ScanResult | undefined>()
+  if (selectedTag !== null && vault !== 'unlocked') setSelectedTag(null)
+  if (scanned && (vault !== 'unlocked' || (route.page !== 'scan' && route.page !== 'add'))) setScanned(undefined)
+
   const addToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     const id = `toast-${toastIdCounter++}`
     setToasts(prev => [...prev, { id, message, type }])
@@ -187,11 +196,8 @@ function App() {
   }, [])
 
   const handleScanResult = useCallback(async (result: ScanResult) => {
-    navigate({
-      page: 'add',
-      barcodeData: result.text,
-      barcodeFormat: result.format
-    })
+    setScanned(result)
+    navigate({ page: 'add' })
   }, [navigate])
 
   const handleImportShared = useCallback(async (sharedCards: LoyaltyCard[]) => {
@@ -307,7 +313,7 @@ function App() {
             <Button onClick={() => void refreshCards()}>Try again</Button>
           </div>
         ) : (
-          <CardList cards={cards} onCardClick={handleOpenCard} />
+          <CardList cards={cards} onCardClick={handleOpenCard} selectedTag={selectedTag} onSelectTag={setSelectedTag} />
         ))}
 
         {route.page === 'card' && (() => {
@@ -336,8 +342,8 @@ function App() {
             onBack={goBack}
             onAdd={addCard}
             onNavigateHome={() => navigate({ page: 'home' })}
-            barcodeData={route.barcodeData}
-            barcodeFormat={route.barcodeFormat}
+            barcodeData={scanned?.text ?? route.barcodeData}
+            barcodeFormat={scanned?.format ?? route.barcodeFormat}
           />
         )}
 

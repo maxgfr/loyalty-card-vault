@@ -70,13 +70,8 @@ function routeToHash(route: Route): string {
       return `#/card/${encodeURIComponent(route.cardId)}`
     case 'scan':
       return '#/scan'
-    case 'add': {
-      const params = new URLSearchParams()
-      if (route.barcodeData) params.set('barcodeData', route.barcodeData)
-      if (route.barcodeFormat) params.set('barcodeFormat', route.barcodeFormat)
-      const query = params.toString()
-      return query ? `#/add?${query}` : '#/add'
-    }
+    case 'add':
+      return '#/add'
     case 'edit':
       return `#/edit/${encodeURIComponent(route.cardId)}`
     case 'settings':
@@ -104,6 +99,11 @@ export function useHashRouter() {
     window.addEventListener('hashchange', handleHashChange)
     return () => window.removeEventListener('hashchange', handleHashChange)
   }, [])
+
+  // Earlier versions wrote the scanned barcode there: read above, it does not stay in the history
+  useEffect(() => {
+    if (window.location.hash.startsWith('#/add?')) window.history.replaceState(window.history.state, '', '#/add')
+  }, [route])
 
   const navigate = useCallback((newRoute: Route) => {
     const hash = routeToHash(newRoute)
