@@ -763,7 +763,8 @@ test('a tab opened before the storage was set up in another one syncs too', asyn
   await tab.close()
   const { sha } = github.files.get(FILE)!
   await addCard(page, 'Bakery', '42')
-  await expect.poll(() => github.files.get(FILE)!.sha, { timeout: 60_000 }).not.toBe(sha)
+  // A sync by itself leaves a minute after the one before
+  await expect.poll(() => github.files.get(FILE)!.sha, { timeout: 90_000 }).not.toBe(sha)
 })
 
 test('a damaged card that the storage does not get is said', async ({ page }) => {
