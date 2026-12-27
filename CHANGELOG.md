@@ -1,3 +1,19 @@
+## [1.18.0](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.6...v1.18.0) (2026-12-27)
+
+### Features
+
+* keep the cards on your own GitHub or S3 storage ([3fb0959](https://github.com/maxgfr/loyalty-card-vault/commit/3fb09593544c7f7c88ae79c2d8e2ca6e09c0b442))
+
+### Bug Fixes
+
+* **catima:** ask again for every wrong password ([2453711](https://github.com/maxgfr/loyalty-card-vault/commit/2453711df440f12bbdbddbe914321887b42a7d74))
+* keep a canceled scan, a paused sync and a restored card as the user left them ([df72a00](https://github.com/maxgfr/loyalty-card-vault/commit/df72a002bed957ec4391543aea5a59d08eb53a9e))
+* **privacy:** keep the scanned barcode and the selected tag in memory ([5e66e24](https://github.com/maxgfr/loyalty-card-vault/commit/5e66e245926ffd2330a12cc4fd8114c1b5b7ddad))
+
+### Documentation
+
+* show the app in a short film ([678286b](https://github.com/maxgfr/loyalty-card-vault/commit/678286be59cf7d3ff9599feb67c08dcfda95f419))
+
 ## [1.17.6](https://github.com/maxgfr/loyalty-card-vault/compare/v1.17.5...v1.17.6) (2026-12-24)
 
 ### Bug Fixes
