@@ -35,8 +35,8 @@ importers:
         specifier: ^1.1.1
         version: 1.1.1
       pqbox:
-        specifier: ^1.4.2
-        version: 1.4.2
+        specifier: ^1.4.3
+        version: 1.4.3
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -3270,8 +3270,8 @@ packages:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
     engines: {node: ^10 || ^12 || >=14}
 
-  pqbox@1.4.2:
-    resolution: {integrity: sha512-14XJnX4/gGuD7DWGVna84WeMLVg+dS4h4oC9LxilHTEfaaOSx7dXF+sHmVdtd0ieqpwg9SDj83OaLhbaGpDg5A==}
+  pqbox@1.4.3:
+    resolution: {integrity: sha512-0hRRyr2Jz6tfSGO5nh/MBmu9b5EsFop9ylfOmtHs0ybxKlN/pgBdVtucwLaFVY8dvMMDwJEta3vOtJBmgEjVog==}
     engines: {node: '>=20'}
 
   prelude-ls@1.2.1:
@@ -7072,7 +7072,7 @@ snapshots:
 
   localkeep@1.1.1:
     dependencies:
-      pqbox: 1.4.2
+      pqbox: 1.4.3
 
   locate-path@2.0.0:
     dependencies:
@@ -7426,7 +7426,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.3.0
 
-  pqbox@1.4.2: {}
+  pqbox@1.4.3: {}
 
   prelude-ls@1.2.1: {}
 
